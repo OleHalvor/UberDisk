@@ -1,6 +1,7 @@
 using SkiaSharp;
 using UberDisk.Core.Duplicates;
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform;
 using UberDisk.Core.Viz;
 
 namespace UberDisk.Render;
@@ -143,7 +144,7 @@ public sealed class SunburstPainter
         foreach (var g in _dups.Groups)
             foreach (var path in g.Paths)
             {
-                if (!path.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!path.StartsWith(rootPath, PathCompare.Comparison)) continue;
                 var parts = path[rootPath.Length..].Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
                 Node? n = _root;
                 var chain = new List<Node>();
@@ -152,7 +153,7 @@ public sealed class SunburstPainter
                     if (n is not DirNode d || d.Children == null) { n = null; break; }
                     n = null;
                     foreach (var ch in d.Children)
-                        if (string.Equals(ch.Name, parts[i], StringComparison.OrdinalIgnoreCase)) { n = ch; break; }
+                        if (string.Equals(ch.Name, parts[i], PathCompare.Comparison)) { n = ch; break; }
                     // A copy in a crowded folder isn't in the tree on its own: the folder's bundle of other files stands in.
                     if (n == null && i == parts.Length - 1)
                     {
@@ -248,7 +249,7 @@ public sealed class SunburstPainter
         {
             var file = OrderFile(root);
             if (!System.IO.File.Exists(file)) return null;
-            var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var map = new Dictionary<string, int>(PathCompare.Comparer);
             int n = 0;
             foreach (var line in System.IO.File.ReadLines(file))
             {
@@ -334,7 +335,7 @@ public sealed class SunburstPainter
             else if (_layout != null)
             {
                 // Merged, so zooming around keeps what is known about the rest of the drive.
-                _finalRanks ??= new(StringComparer.OrdinalIgnoreCase);
+                _finalRanks ??= new(PathCompare.Comparer);
                 var ranks = _layout.PathRanks();
                 foreach (var (k, v) in ranks) _finalRanks[k] = v;
                 _liveRanks = null;
