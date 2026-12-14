@@ -1,8 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
+using UberDisk.Core.Deleting;
 using UberDisk.Core.Model;
 using UberDisk.Core.Platform;
+using UberDisk.Core.Platform.Linux;
 using UberDisk.Core.Scanning;
 
 namespace UberDisk.Core.Duplicates;
@@ -71,6 +73,8 @@ public sealed class DuplicateOptions
     public HashCache? Cache { get; init; }
     /// <summary>While this returns true (a drive scan is running), hashing waits, so it never slows a scan.</summary>
     public Func<bool>? Busy { get; init; }
+    /// <summary>Linux: true for a trash folder, which is skipped. Null: the user's freedesktop Trash decides.</summary>
+    internal Func<string, bool>? IsTrashFolder { get; init; }
 }
 
 /// <summary>
@@ -139,6 +143,7 @@ public sealed class DuplicateFinder
     {
         var ct = _cts.Token;
         string rootPath = _root.FullPath;
+        var isTrashFolder = OperatingSystem.IsLinux() ? _options.IsTrashFolder ?? UserTrashFolders() : null;
 
         // 1. Candidates from the tree. A folder keeps only its biggest files as separate items, so when even the
         // smallest of those is over the minimum and the rest are bundled, the folder itself is listed from disk.
@@ -159,6 +164,8 @@ public sealed class DuplicateFinder
                 {
                     // Not the Recycle Bin: a file just deleted there would show up as a copy of its twin.
                     bool recycleBin = d.Parent == null && sub.Name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase);
+                    // Nor a Linux trash folder, at any depth (the home trash sits deep below "/").
+                    if (isTrashFolder?.Invoke(sub.FullPath) == true) continue;
                     if (!sub.IsSynthetic && !recycleBin) stack.Push(sub);
                 }
                 else if (c is FileNode { IsAggregate: true }) bundled = true;
@@ -261,6 +268,18 @@ public sealed class DuplicateFinder
         return new DuplicateResult(rootPath, _options.MinSize, result);
     }
 
+    /// <summary>The current user's freedesktop trash folders; a folder whose mount can't be read counts as not one.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static Func<string, bool> UserTrashFolders()
+    {
+        var trash = new FreedesktopTrash();
+        return p =>
+        {
+            try { return trash.IsTrashFolder(p); }
+            catch (IOException) { return false; }
+        };
+    }
+
     private long QuickBytes(long length) => Math.Min(length, 2L * _options.QuickChunk);
 
     private sealed class Candidate(string path, string name, long length, long allocated, long ticks, string? id)
@@ -326,6 +345,7 @@ public sealed class DuplicateFinder
 
     private static string? FileId(string path)
     {
+        if (OperatingSystem.IsLinux()) return LibC.TryStat(path, out var st) ? $"{st.Dev}:{st.Ino}" : null;
         if (!OperatingSystem.IsWindows()) return null;
         try
         {
