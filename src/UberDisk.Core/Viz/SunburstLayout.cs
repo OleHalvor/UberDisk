@@ -1,4 +1,5 @@
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform;
 
 namespace UberDisk.Core.Viz;
 
@@ -144,7 +145,7 @@ public sealed class SunburstLayout
     /// <summary>Order of every segment in this layout by full path, for <see cref="Compute"/>'s rankOf.</summary>
     public Dictionary<string, int> PathRanks()
     {
-        var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, int>(PathCompare.Comparer);
         int n = 0;
         foreach (var s in All) map[s.Node.FullPath] = n++;
         return map;

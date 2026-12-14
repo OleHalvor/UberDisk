@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform;
 using UberDisk.Core.Scanning;
 
 namespace UberDisk.Core.Duplicates;
@@ -53,7 +54,7 @@ public sealed class DuplicateResult
     public long Wasted { get; }
     public int Files { get; }
 
-    private readonly Dictionary<string, DuplicateGroup> _byPath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DuplicateGroup> _byPath = new(PathCompare.Comparer);
 
     /// <summary>The group a file belongs to, by full path, or null.</summary>
     public DuplicateGroup? GroupOf(string path) => _byPath.GetValueOrDefault(path);
@@ -170,7 +171,7 @@ public sealed class DuplicateFinder
             if (bundled && smallest != long.MaxValue && smallest >= _options.MinSize)
             {
                 ct.ThrowIfCancellationRequested();
-                var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var known = new HashSet<string>(PathCompare.Comparer);
                 for (int i = before; i < big.Count; i++) known.Add(big[i].name);
                 try
                 {
@@ -203,7 +204,7 @@ public sealed class DuplicateFinder
         // Same length; hard links to one file count once.
         var groups = candidates
             .GroupBy(c => c.Length)
-            .Select(g => g.GroupBy(c => c.Id ?? c.Path, StringComparer.OrdinalIgnoreCase).Select(x => x.First()).ToList())
+            .Select(g => g.GroupBy(c => c.Id ?? c.Path, PathCompare.Comparer).Select(x => x.First()).ToList())
             .Where(g => g.Count >= 2)
             .ToList();
 
@@ -247,7 +248,7 @@ public sealed class DuplicateFinder
             }
             foreach (var same in g.Where(c => c.Full != null).GroupBy(c => c.Full!))
             {
-                var copies = same.OrderBy(c => c.Path, StringComparer.OrdinalIgnoreCase).ToList();
+                var copies = same.OrderBy(c => c.Path, PathCompare.Comparer).ToList();
                 if (copies.Count < 2) continue;
                 result.Add(new DuplicateGroup(copies[0].Name, copies[0].Length, copies.Max(c => c.Allocated),
                     copies.Select(c => c.Path).ToList()));
@@ -361,7 +362,7 @@ public sealed class HashCache
 {
     public sealed record Entry(long Length, long Ticks, string? Quick, string? Full);
 
-    private readonly Dictionary<string, Entry> _map = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Entry> _map = new(PathCompare.Comparer);
     private readonly object _lock = new();
     private readonly string? _file;
     private bool _dirty;

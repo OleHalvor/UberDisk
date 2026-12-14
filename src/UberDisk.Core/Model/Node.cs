@@ -1,3 +1,5 @@
+using UberDisk.Core.Platform;
+
 namespace UberDisk.Core.Model;
 
 /// <summary>
@@ -128,7 +130,7 @@ public sealed class DirNode : Node
         var ch = Children;
         if (ch == null) return null;
         foreach (var c in ch)
-            if (c is DirNode d && string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase))
+            if (c is DirNode d && string.Equals(d.Name, name, PathCompare.Comparison))
                 return d;
         return null;
     }

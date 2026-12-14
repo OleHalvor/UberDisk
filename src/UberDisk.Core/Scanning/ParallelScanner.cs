@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform;
 
 namespace UberDisk.Core.Scanning;
 
@@ -226,7 +227,7 @@ public sealed class ScanJob
         if (prio >= 0 && path_ != null)
         {
             if (prio >= path_.Count) childPrio = path_.Count;
-            else first = subdirs.FindIndex(x => string.Equals(x.Item1.Name, path_[prio], StringComparison.OrdinalIgnoreCase));
+            else first = subdirs.FindIndex(x => string.Equals(x.Item1.Name, path_[prio], PathCompare.Comparison));
         }
         for (int i = 0; i < subdirs.Count; i++)
             Enqueue(subdirs[i].Item1, subdirs[i].Item2, i == first ? prio + 1 : childPrio);

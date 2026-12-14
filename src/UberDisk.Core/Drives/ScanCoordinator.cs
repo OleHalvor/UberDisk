@@ -1,4 +1,5 @@
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform;
 using UberDisk.Core.Scanning;
 
 namespace UberDisk.Core.Drives;
@@ -80,7 +81,7 @@ public sealed class DriveSession
 /// </summary>
 public sealed class ScanCoordinator
 {
-    private readonly Dictionary<string, DriveSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DriveSession> _sessions = new(PathCompare.Comparer);
     private readonly List<DriveSession> _backgroundQueue = new();
     private readonly Func<DriveMeta, ScanOptions> _optionsFor;
     private readonly object _lock = new();
@@ -121,7 +122,7 @@ public sealed class ScanCoordinator
     {
         lock (_lock)
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(PathCompare.Comparer);
             foreach (var m in drives)
             {
                 seen.Add(m.Root);
@@ -196,7 +197,7 @@ public sealed class ScanCoordinator
     {
         lock (_lock)
         {
-            foreach (var s in _sessions.Values.OrderBy(s => s.Meta.Root, StringComparer.OrdinalIgnoreCase))
+            foreach (var s in _sessions.Values.OrderBy(s => s.Meta.Root, PathCompare.Comparer))
             {
                 if (s.State == ScanState.NotScanned && s.Meta.AutoScan && !_backgroundQueue.Contains(s))
                 {
