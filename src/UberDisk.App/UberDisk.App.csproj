@@ -59,6 +59,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UberDisk.Core\UberDisk.Core.csproj" />
+    <ProjectReference Include="..\UberDisk.Render\UberDisk.Render.csproj" />
   </ItemGroup>
 
   <ItemGroup>

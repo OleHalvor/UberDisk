@@ -1,6 +1,6 @@
 using SkiaSharp;
 
-namespace UberDisk.App;
+namespace UberDisk.Render;
 
 /// <summary>
 /// Draws into a pixel buffer on several cores. The drawing is first recorded (cheap, one thread), then the

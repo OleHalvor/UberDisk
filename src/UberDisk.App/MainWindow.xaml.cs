@@ -10,6 +10,7 @@ using UberDisk.Core.Deleting;
 using UberDisk.Core.Drives;
 using UberDisk.Core.Model;
 using UberDisk.Core.Viz;
+using UberDisk.Render;
 
 namespace UberDisk.App;
 

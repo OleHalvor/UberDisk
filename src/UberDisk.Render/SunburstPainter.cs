@@ -3,7 +3,7 @@ using UberDisk.Core.Duplicates;
 using UberDisk.Core.Model;
 using UberDisk.Core.Viz;
 
-namespace UberDisk.App;
+namespace UberDisk.Render;
 
 /// <summary>Text for the centre disc. Top is the small blue "Up to ..." line when zoomed in.</summary>
 public sealed record CenterText(string? Top, string Title, string Line2, string Line3);
@@ -33,9 +33,20 @@ public sealed class SunburstPainter
     private static readonly SKColor DarkInk = new(0x1A, 0x1C, 0x21);
     private static readonly SKColor LinkBlue = new(0x6C, 0xA8, 0xFF);
 
-    private static readonly SKTypeface UiFace = SKTypeface.FromFamilyName("Segoe UI") ?? SKTypeface.Default;
-    private static readonly SKTypeface UiBold = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold) ?? SKTypeface.Default;
-    private static readonly SKTypeface UiSemi = SKTypeface.FromFamilyName("Segoe UI", SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright) ?? SKTypeface.Default;
+    private static SKTypeface UiFace = SKTypeface.FromFamilyName("Segoe UI") ?? SKTypeface.Default;
+    private static SKTypeface UiBold = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold) ?? SKTypeface.Default;
+    private static SKTypeface UiSemi = SKTypeface.FromFamilyName("Segoe UI", SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright) ?? SKTypeface.Default;
+
+    /// <summary>True in demo mode and the preview tool: no segment order files are read or written.</summary>
+    public static bool NoFiles { get; set; }
+
+    /// <summary>Replaces the Segoe UI faces used for all text, for apps that bundle their own font.</summary>
+    public static void SetTypefaces(SKTypeface regular, SKTypeface semibold, SKTypeface bold)
+    {
+        UiFace = regular;
+        UiSemi = semibold;
+        UiBold = bold;
+    }
 
     private DirNode? _root;
     private DirNode? _center;
@@ -232,7 +243,7 @@ public sealed class SunburstPainter
     /// <summary>Segment order (full paths, first = rank 0) of the last finished whole-drive layout, or null.</summary>
     private static Dictionary<string, int>? LoadOrder(DirNode? root)
     {
-        if (root == null || Demo.On) return null;
+        if (root == null || NoFiles) return null;
         try
         {
             var file = OrderFile(root);
@@ -251,7 +262,7 @@ public sealed class SunburstPainter
 
     private static void SaveOrder(DirNode root, Dictionary<string, int> ranks)
     {
-        if (Demo.On) return;
+        if (NoFiles) return;
         var file = OrderFile(root);
         var lines = ranks.OrderBy(kv => kv.Value).Take(MaxSavedOrder).Select(kv => kv.Key).ToList();
         Task.Run(() =>

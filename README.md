@@ -78,8 +78,10 @@ src/UberDisk.Core         no UI; unit-tested on any OS
   Viz/Palette.cs                     mockup A palette: hue per top-level folder, lighter with depth, files greyer
   Viz/Navigator.cs                   zoom path + back/forward history, kept as names so it survives rescans
   Updates/Updater.cs                 latest GitHub release, download + SHA-256 check, swap the running exe
-src/UberDisk.App          WPF shell (layout B) + SkiaSharp renderer
-  SunburstPainter.cs                 all drawing (no WPF), SunburstView.cs = mouse handling
+src/UberDisk.Render       SkiaSharp renderer, no UI framework (shared by the app and tools/Preview)
+  SunburstPainter.cs                 all drawing; TiledRaster.cs draws a frame on several cores
+src/UberDisk.App          WPF shell (layout B)
+  SunburstView.cs                    mouse handling
   MainWindow.xaml(.cs)               drive rail, top bar, breadcrumb, hover card, context menu, keys
   MainWindow.Update.cs               update check at startup, the update note in the rail, install and restart
 tests/UberDisk.Core.Tests xUnit tests for scanner, layout, queue, palette

@@ -7,8 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/UberDisk.App/SunburstPainter.cs" Link="SunburstPainter.cs" />
     <ProjectReference Include="../../src/UberDisk.Core/UberDisk.Core.csproj" />
+    <ProjectReference Include="../../src/UberDisk.Render/UberDisk.Render.csproj" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
   </ItemGroup>
