@@ -17,6 +17,15 @@ public class LinuxDrivesTests
         28 22 8:17 / /media/ole/My\040Disk rw,nosuid,nodev,relatime shared:50 - exfat /dev/sdb1 rw,uid=1000
         29 22 0:60 / /mnt/nas rw,relatime shared:60 - nfs4 nas:/v rw,vers=4.2
         30 22 253:0 /usr/share/hunspell /var/snap/firefox/common/host-hunspell ro,relatime shared:70 - ext4 /dev/mapper/vg-root ro
+        31 22 8:33 / /run/media/ole/STICK rw,nosuid,nodev,relatime shared:80 - vfat /dev/sdc1 rw,uid=1000
+        32 22 8:49 / /run/mediax rw,relatime shared:81 - ext4 /dev/sdd1 rw
+        """;
+
+    /// <summary>An x-systemd.automount NFS share: the autofs trigger, then the share mounted over it.</summary>
+    private const string Automount = """
+        22 1 253:0 / / rw,relatime shared:1 - ext4 /dev/mapper/vg-root rw
+        50 22 0:70 / /mnt/nas rw,relatime shared:90 - autofs systemd-1 rw,fd=50,pgrp=1,timeout=0,direct
+        51 50 0:71 / /mnt/nas rw,relatime shared:91 - nfs4 nas:/v rw,vers=4.2
         """;
 
     /// <summary>Fedora-style btrfs: subvolumes /@ at / and /@home at /home on one device.</summary>
@@ -53,8 +62,16 @@ public class LinuxDrivesTests
     [Fact]
     public void Real_keeps_disks_and_network_shares_once()
     {
-        Assert.Equal(new[] { "/", "/home", "/media/ole/My Disk", "/mnt/nas" },
+        Assert.Equal(new[] { "/", "/home", "/media/ole/My Disk", "/mnt/nas", "/run/media/ole/STICK" },
             MountInfo.Real(Mounts).Select(m => m.MountPoint));
+    }
+
+    [Fact]
+    public void Real_shows_removable_media_under_run_media_but_not_the_rest_of_run()
+    {
+        var real = MountInfo.Real(Mounts);
+        Assert.Contains(real, m => m.MountPoint == "/run/media/ole/STICK" && m.FsType == "vfat");
+        Assert.DoesNotContain(real, m => m.MountPoint == "/run/mediax");
     }
 
     [Fact]
@@ -83,6 +100,15 @@ public class LinuxDrivesTests
         Assert.Equal("/home", MountInfo.Of("/home", Mounts)?.MountPoint);
         Assert.Equal("/", MountInfo.Of("/homework", Mounts)?.MountPoint);
         Assert.Equal("/run/user/1000", MountInfo.Of("/run/user/1000/f", Mounts)?.MountPoint);
+    }
+
+    [LinuxFact]
+    public void Of_picks_the_later_mount_on_a_shared_mount_point_so_automounted_shares_cannot_be_trashed()
+    {
+        using var sys = FakeSys();
+        var mounts = MountInfo.Parse(Automount);
+        Assert.Equal("nfs4", MountInfo.Of("/mnt/nas/f", mounts)?.FsType);
+        Assert.False(LinuxDrives.CanTrash("/mnt/nas/f", mounts, sys.Root));
     }
 
     [LinuxFact]

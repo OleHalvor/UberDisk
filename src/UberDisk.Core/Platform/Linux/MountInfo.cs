@@ -48,10 +48,11 @@ public static class MountInfo
     public static IReadOnlyList<MountEntry> Read() => Parse(File.ReadAllText("/proc/self/mountinfo"));
 
     /// <summary>
-    /// Disk and network file systems outside the system folders, each file system folder once (bind mounts and a
-    /// subvolume mounted twice keep the shortest mount point), in the order they first appear. A mount whose folder
-    /// is inside another mount of the same file system (a bind mount of a subfolder, a subvolume under a mounted
-    /// btrfs top level) is left out, since it is already shown there; the mount at / always stays.
+    /// Disk and network file systems outside the system folders (removable media under <c>/run/media</c> counts),
+    /// each file system folder once (bind mounts and a subvolume mounted twice keep the shortest mount point), in the
+    /// order they first appear. A mount whose folder is inside another mount of the same file system (a bind mount of
+    /// a subfolder, a subvolume under a mounted btrfs top level) is left out, since it is already shown there; the
+    /// mount at / always stays.
     /// </summary>
     public static IReadOnlyList<MountEntry> Real(IReadOnlyList<MountEntry> all)
     {
@@ -60,7 +61,7 @@ public static class MountInfo
         foreach (var m in all)
         {
             if (!DiskFs.Contains(m.FsType) && !IsNetwork(m.FsType)) continue;
-            if (SystemDirs.Any(d => IsUnder(m.MountPoint, d))) continue;
+            if (SystemDirs.Any(d => IsUnder(m.MountPoint, d)) && !IsUnder(m.MountPoint, "/run/media")) continue;
             var key = (m.Major, m.Minor, m.Root);
             if (index.TryGetValue(key, out int i))
             {
@@ -76,12 +77,15 @@ public static class MountInfo
             !ReferenceEquals(f, e) && f.Major == e.Major && f.Minor == e.Minor && IsUnder(e.Root, f.Root))).ToList();
     }
 
-    /// <summary>The mount a path lives on: the longest mount point that is the path or one of its parents.</summary>
+    /// <summary>
+    /// The mount a path lives on: the longest mount point that is the path or one of its parents. When mounts share
+    /// a mount point the later one wins, since it is mounted over the earlier (an NFS share over its autofs trigger).
+    /// </summary>
     public static MountEntry? Of(string path, IReadOnlyList<MountEntry> mounts)
     {
         MountEntry? best = null;
         foreach (var m in mounts)
-            if (IsUnder(path, m.MountPoint) && (best is null || m.MountPoint.Length > best.MountPoint.Length))
+            if (IsUnder(path, m.MountPoint) && (best is null || m.MountPoint.Length >= best.MountPoint.Length))
                 best = m;
         return best;
     }
