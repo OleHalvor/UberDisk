@@ -68,6 +68,18 @@ public class LibCTests
     }
 
     [LinuxFact]
+    public void TryStat_symlink_followed()
+    {
+        using var t = new TempTree().Dir("d");
+        var l = Path.Combine(t.Root, "l");
+        File.CreateSymbolicLink(l, Path.Combine(t.Root, "d"));
+        Assert.True(LibC.TryStat(l, out var st, followLinks: true));
+        Assert.Equal(FileKind.Directory, st.Kind);
+        Assert.True(LibC.TryStat(Path.Combine(t.Root, "d"), out var dst));
+        Assert.Equal(dst.Ino, st.Ino);
+    }
+
+    [LinuxFact]
     public void TryStat_sparse()
     {
         using var t = new TempTree();

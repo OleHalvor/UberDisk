@@ -81,6 +81,29 @@ public class LinuxReaderTests
     }
 
     [LinuxFact]
+    public void Symlinked_folder_uses_target_device()
+    {
+        // The link must live on another device than "/" to catch the bug, so prefer tmpfs /dev/shm.
+        using var t = new TempTree();
+        Assert.True(LibC.TryStat("/", out var rootSt));
+        string dir = LibC.TryStat("/dev/shm", out var shmSt) && shmSt.Dev != rootSt.Dev ? "/dev/shm" : t.Root;
+        var link = Path.Combine(dir, "uberdisk-" + Guid.NewGuid().ToString("N"));
+        File.CreateSymbolicLink(link, "/");
+        try
+        {
+            var sink = new List<RawEntry>();
+            Assert.True(new LinuxDirectoryReader().TryRead(link, sink));
+            var usr = sink.Single(x => x.GetName() == "usr");
+            Assert.True(usr.IsDirectory);
+            Assert.False(usr.IsReparsePoint);
+        }
+        finally
+        {
+            File.Delete(link);
+        }
+    }
+
+    [LinuxFact]
     public void Unreadable_folder_marks_inaccessible()
     {
         if (LibC.GetUid() == 0) return;

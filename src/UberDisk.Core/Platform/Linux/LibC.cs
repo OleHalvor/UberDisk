@@ -54,11 +54,15 @@ public static partial class LibC
     [LibraryImport("libc", EntryPoint = "getuid")]
     private static partial uint GetUidNative();
 
-    /// <summary>Stats <paramref name="path"/> without following a final symlink. False when it can't be read.</summary>
-    public static unsafe bool TryStat(string path, out FileStat st)
+    /// <summary>
+    /// Stats <paramref name="path"/>, by default without following a final symlink; with
+    /// <paramref name="followLinks"/> a final symlink is resolved and its target is stat'ed. False when it can't be read.
+    /// </summary>
+    public static unsafe bool TryStat(string path, out FileStat st, bool followLinks = false)
     {
         StatxBuf b;
-        if (Statx(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS | STATX_BTIME, &b) != 0)
+        int flags = followLinks ? 0 : AT_SYMLINK_NOFOLLOW;
+        if (Statx(AT_FDCWD, path, flags, STATX_BASIC_STATS | STATX_BTIME, &b) != 0)
         {
             st = default;
             return false;

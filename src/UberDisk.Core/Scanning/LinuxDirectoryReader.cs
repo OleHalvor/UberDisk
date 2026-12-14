@@ -27,7 +27,8 @@ public sealed class LinuxDirectoryReader : IDirectoryReader
 
     public bool TryRead(string path, List<RawEntry> sink)
     {
-        if (!LibC.TryStat(path, out var folder)) return false;
+        // Follow a symlinked folder: the entries live on the target's device, not the link's.
+        if (!LibC.TryStat(path, out var folder, followLinks: true)) return false;
         try
         {
             // IsDirectory follows symlinks on Unix, which tells whether a link points at a folder.
