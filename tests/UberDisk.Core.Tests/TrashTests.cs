@@ -243,8 +243,8 @@ public class TrashTests
 
         foreach (var p in new[] { home, home + "/", Path.Combine(home, "info"), Path.Combine(home, "files"), Path.Combine(home, "files", "x") })
         {
-            var e = Assert.Throws<ArgumentException>(() => trash.Recycle(p, Directory.Exists(p)));
-            Assert.Contains("It's inside the Trash; empty or restore it from the file manager.", e.Message);
+            var e = Assert.Throws<IOException>(() => trash.Recycle(p, Directory.Exists(p)));
+            Assert.Equal("It's already in the Trash. Empty or restore it from the file manager.", e.Message);
             Assert.True(Path.Exists(p));
         }
         Assert.Equal(before, Entries(home));
@@ -266,7 +266,7 @@ public class TrashTests
         var root = Path.Combine(top, ".Trash-" + Uid);
         foreach (var p in new[] { root, Path.Combine(root, "files", "y"), Path.Combine(root, "info"), dotTrash, Path.Combine(dotTrash, "other") })
         {
-            Assert.Throws<ArgumentException>(() => trash.Recycle(p, Directory.Exists(p)));
+            Assert.Throws<IOException>(() => trash.Recycle(p, Directory.Exists(p)));
             Assert.True(Path.Exists(p));
         }
         Assert.Equal(before, Entries(top));

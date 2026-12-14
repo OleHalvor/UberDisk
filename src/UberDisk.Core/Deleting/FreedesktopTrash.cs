@@ -58,7 +58,7 @@ public sealed class FreedesktopTrash : IRecycler
     /// <summary>
     /// Writes <c>info/&lt;name&gt;.trashinfo</c> under a name not yet used, then renames the item to
     /// <c>files/&lt;name&gt;</c>. If the rename fails, the <c>.trashinfo</c> is removed and the error rethrown.
-    /// Throws <see cref="ArgumentException"/> for a path that is, or is inside, a trash folder.
+    /// Throws <see cref="IOException"/> for a path that is, or is inside, a trash folder.
     /// </summary>
     public void Recycle(string path, bool isDirectory)
     {
@@ -68,7 +68,7 @@ public sealed class FreedesktopTrash : IRecycler
         if (DeleteSafety.CheckPath(path, top) != DeleteBlock.None)
             throw new ArgumentException("Refusing an unsafe path.", nameof(path));
         if (IsInTrash(path, top))
-            throw new ArgumentException("It's inside the Trash; empty or restore it from the file manager.", nameof(path));
+            throw new IOException("It's already in the Trash. Empty or restore it from the file manager.");
 
         bool home = IsHome(path);
         var root = home ? EnsureHomeTrash() : EnsureTopTrash(path, top);

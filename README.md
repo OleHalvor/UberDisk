@@ -57,9 +57,13 @@ What is different from Windows:
   hard-linked file once. Folders you can't read without root go into "Unscanned". Press **1–9** to pick a drive card
   (there are no drive letters); the other shortcuts are as on Windows.
 - **Delete** moves the item to the desktop Trash (for your home: `~/.local/share/Trash`; on other disks:
-  `<mount>/.Trash-<uid>`), so you can restore it from the Files app. It is refused on network shares and on removable
-  flash media (USB hard disks are fine), and for folders with a symbolic link or another mount inside. Nothing is ever
-  deleted permanently.
+  `<mount>/.Trash-<uid>`, or `<mount>/.Trash/<uid>` when the disk has a shared `.Trash` folder), so you can restore
+  it from the Files app. The move is a single rename that never replaces anything, so nothing is ever deleted
+  permanently. That needs a file system that can rename without replacing and records when files were created, such
+  as ext4, btrfs, XFS or exFAT. Delete is refused on network shares, on removable flash media, and on NTFS disks
+  mounted through ntfs-3g (Ubuntu's default for NTFS) or other FUSE file systems; delete those in the file manager.
+  USB hard disks with a file system like the ones above are fine. Delete is also refused for folders with a symbolic
+  link or another mount inside, and for items already in the Trash.
 - **Open in file manager** (Ctrl+E) asks your file manager to highlight the item (Files, Dolphin, Nemo, …); if that
   doesn't work, it opens the folder.
 - **Settings** are kept in `~/.config/UberDisk/settings.ini`, the **crash log** in `~/.local/share/UberDisk/crash.log`.

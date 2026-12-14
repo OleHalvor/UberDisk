@@ -784,6 +784,27 @@ public class DeleteTests
         Assert.Equal((DeleteBlock.Unreadable, (string?)null), DeleteSafety.CheckDisk(file, false, () => Mounts("/"), _ => null));
     }
 
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void Items_in_the_Trash_are_not_offered_for_delete()
+    {
+        var uid = LibC.GetUid();
+        using var t = new TempTree()
+            .File("data/Trash/files/old.txt", 10).File("data/Trash/info/old.txt.trashinfo", 10)
+            .File($".Trash-{uid}/files/a/b.bin", 10)
+            .File("photos/a.jpg", 10);
+        var trash = new FreedesktopTrash(Path.Combine(t.Root, "data"), uid, _ => t.Root, _ => 1);
+        var root = Scan(t);
+        DeleteBlock Check(string rel, Func<string, bool> isTrashFolder) => DeleteSafety.CheckTree(Find(root, rel), root, false, isTrashFolder);
+
+        foreach (var rel in new[] { "data/Trash", "data/Trash/files/old.txt", $".Trash-{uid}", $".Trash-{uid}/files/a/b.bin" })
+            Assert.Equal(DeleteBlock.InTrash, Check(rel, trash.IsTrashFolder));
+        Assert.Equal(DeleteBlock.None, Check("data", trash.IsTrashFolder));
+        Assert.Equal(DeleteBlock.None, Check("photos/a.jpg", trash.IsTrashFolder));
+        // A check that fails counts as "not in the Trash"; the Trash itself still refuses the move.
+        Assert.Equal(DeleteBlock.None, Check("data/Trash/files/old.txt", _ => throw new IOException("no mountinfo")));
+    }
+
     [Fact]
     public void Linux_identity_needs_a_birth_time()
     {

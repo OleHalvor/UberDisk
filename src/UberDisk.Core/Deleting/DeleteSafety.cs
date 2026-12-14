@@ -41,6 +41,8 @@ public enum DeleteBlock
     NoRecycleBin,
     /// <summary>The file system records no creation time, so a replaced item couldn't be told apart (Linux only).</summary>
     CantIdentify,
+    /// <summary>The item is a trash folder or inside one (Linux only).</summary>
+    InTrash,
 }
 
 /// <summary>
@@ -87,6 +89,7 @@ public static class DeleteSafety
         DeleteBlock.NotConfirmed => "The path doesn't match the one you confirmed. Nothing was deleted.",
         DeleteBlock.NoRecycleBin => "This isn't a fixed local drive, so Windows might delete it for good instead of using the Recycle Bin. Delete it in Explorer.",
         DeleteBlock.CantIdentify => "UberDisk can't make sure it would delete exactly the item you confirmed. Delete it in Explorer.",
+        DeleteBlock.InTrash => "It's already in the Recycle Bin. Empty or restore it from there.",
         _ => b.ToString(),
     };
 
@@ -110,11 +113,17 @@ public static class DeleteSafety
         DeleteBlock.NotConfirmed => "The path doesn't match the one you confirmed. Nothing was deleted.",
         DeleteBlock.NoRecycleBin => "This drive is a network share, removable media, or uses a file system (such as NTFS through ntfs-3g) where UberDisk can't move items to the Trash safely. Delete it in the file manager.",
         DeleteBlock.CantIdentify => "This drive doesn't record when files were created, so UberDisk can't make sure it moves exactly the item you confirmed. Delete it in the file manager.",
+        DeleteBlock.InTrash => "It's already in the Trash. Empty or restore it from the file manager.",
         _ => b.ToString(),
     };
 
-    /// <summary>Checks that only need the tree. Cheap: used to decide whether the menu offers Delete at all.</summary>
-    public static DeleteBlock CheckTree(Node node, DirNode? tree, bool scanRunning)
+    /// <summary>
+    /// Checks that only need the tree. Cheap: used to decide whether the menu offers Delete at all. On Linux it also
+    /// refuses trash folders and what is inside them.
+    /// </summary>
+    public static DeleteBlock CheckTree(Node node, DirNode? tree, bool scanRunning) => CheckTree(node, tree, scanRunning, null);
+
+    internal static DeleteBlock CheckTree(Node node, DirNode? tree, bool scanRunning, Func<string, bool>? isTrashFolder)
     {
         if (tree == null) return DeleteBlock.NotInTree;
         if (node.Parent == null) return node == tree ? DeleteBlock.DriveRoot : DeleteBlock.NotInTree;
@@ -125,7 +134,22 @@ public static class DeleteSafety
         if (scanRunning) return DeleteBlock.ScanRunning;
         var pathBlock = CheckPath(node.FullPath, tree.FullPath);
         if (pathBlock != DeleteBlock.None) return pathBlock;
+        if (OperatingSystem.IsLinux() && IsInTrash(node, isTrashFolder ?? new FreedesktopTrash().IsTrashFolder)) return DeleteBlock.InTrash;
         return HasRecycleBin(tree.FullPath) ? DeleteBlock.None : DeleteBlock.NoRecycleBin;
+    }
+
+    /// <summary>True when the node or a folder above it is a trash folder. A check that fails counts as not.</summary>
+    private static bool IsInTrash(Node node, Func<string, bool> isTrashFolder)
+    {
+        for (Node? n = node; n != null; n = n.Parent)
+        {
+            try
+            {
+                if (isTrashFolder(n.FullPath)) return true;
+            }
+            catch (Exception) { /* FreedesktopTrash.Recycle refuses items in the Trash too */ }
+        }
+        return false;
     }
 
     /// <summary>
