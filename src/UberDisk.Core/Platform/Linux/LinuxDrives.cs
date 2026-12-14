@@ -38,7 +38,8 @@ public static partial class LinuxDrives
 
     /// <summary>
     /// The kind of disk under a mount, from sysfs. Partitions and device-mapper volumes (LVM, LUKS) are followed to
-    /// the disk they sit on. A mount without a block device (btrfs, tmpfs) counts as an SSD.
+    /// the disk they sit on. When the mount's device number has no block device (btrfs), the disk is found from the
+    /// mount's source device instead. A mount without any block device (tmpfs) counts as an SSD.
     /// </summary>
     public static MediaKind KindOf(MountEntry m, string sysRoot = "/sys")
     {
@@ -57,7 +58,8 @@ public static partial class LinuxDrives
 
     /// <summary>
     /// Whether a path may be moved to the Trash: not on a network share and not on a removable disk. A USB SSD
-    /// that sysfs doesn't flag as removable is allowed.
+    /// that sysfs doesn't flag as removable is allowed. False when no mount holds the path, which doesn't happen
+    /// for an absolute path since / is always mounted.
     /// </summary>
     public static bool CanTrash(string path) => CanTrash(path, MountInfo.Read(), "/sys");
 
@@ -105,10 +107,17 @@ public static partial class LinuxDrives
         return Environment.ProcessorCount;
     }
 
-    /// <summary>The sysfs folder of the whole disk under a mount, or null when the mount has no block device.</summary>
+    /// <summary>
+    /// The sysfs folder of the whole disk under a mount, or null when the mount has no block device. btrfs reports an
+    /// anonymous device number (0:xx), so then the block device is looked up by the name the source resolves to,
+    /// e.g. <c>/dev/mapper/vg-root</c> → <c>dm-0</c>.
+    /// </summary>
     private static string? Disk(MountEntry m, string sysRoot)
     {
-        var dev = RealPath(new DirectoryInfo(Path.Combine(sysRoot, "dev", "block", $"{m.Major}:{m.Minor}")));
+        var dev = RealPath(new DirectoryInfo(Path.Combine(sysRoot, "dev", "block", $"{m.Major}:{m.Minor}")))
+                  ?? (m.Source.StartsWith('/') && RealPath(new FileInfo(m.Source)) is { } source
+                      ? RealPath(new DirectoryInfo(Path.Combine(sysRoot, "class", "block", Path.GetFileName(source))))
+                      : null);
         return dev is null ? null : WholeDisk(dev, 0);
     }
 

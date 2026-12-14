@@ -49,7 +49,9 @@ public static class MountInfo
 
     /// <summary>
     /// Disk and network file systems outside the system folders, each file system folder once (bind mounts and a
-    /// subvolume mounted twice keep the shortest mount point), in the order they first appear.
+    /// subvolume mounted twice keep the shortest mount point), in the order they first appear. A mount whose folder
+    /// is inside another mount of the same file system (a bind mount of a subfolder, a subvolume under a mounted
+    /// btrfs top level) is left out, since it is already shown there; the mount at / always stays.
     /// </summary>
     public static IReadOnlyList<MountEntry> Real(IReadOnlyList<MountEntry> all)
     {
@@ -70,7 +72,8 @@ public static class MountInfo
                 list.Add(m);
             }
         }
-        return list;
+        return list.Where(e => e.MountPoint == "/" || !list.Any(f =>
+            !ReferenceEquals(f, e) && f.Major == e.Major && f.Minor == e.Minor && IsUnder(e.Root, f.Root))).ToList();
     }
 
     /// <summary>The mount a path lives on: the longest mount point that is the path or one of its parents.</summary>

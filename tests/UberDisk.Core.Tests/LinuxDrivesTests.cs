@@ -16,6 +16,19 @@ public class LinuxDrivesTests
         27 22 0:51 / /run/user/1000 rw,nosuid,nodev,relatime shared:40 - tmpfs tmpfs rw,size=3257756k,mode=700
         28 22 8:17 / /media/ole/My\040Disk rw,nosuid,nodev,relatime shared:50 - exfat /dev/sdb1 rw,uid=1000
         29 22 0:60 / /mnt/nas rw,relatime shared:60 - nfs4 nas:/v rw,vers=4.2
+        30 22 253:0 /usr/share/hunspell /var/snap/firefox/common/host-hunspell ro,relatime shared:70 - ext4 /dev/mapper/vg-root ro
+        """;
+
+    /// <summary>Fedora-style btrfs: subvolumes /@ at / and /@home at /home on one device.</summary>
+    private const string Btrfs = """
+        40 1 0:45 /@ / rw,relatime shared:1 - btrfs /dev/sda2 rw,subvol=/@
+        41 40 0:45 /@home /home rw,relatime shared:2 - btrfs /dev/sda2 rw,subvol=/@home
+        """;
+
+    /// <summary>The same btrfs with its top level (Root /) also mounted at /mnt/pool.</summary>
+    private const string BtrfsPool = Btrfs + """
+
+        42 40 0:45 / /mnt/pool rw,relatime shared:3 - btrfs /dev/sda2 rw,subvol=/
         """;
 
     private static IReadOnlyList<MountEntry> Mounts => MountInfo.Parse(Fixture);
@@ -45,6 +58,25 @@ public class LinuxDrivesTests
     }
 
     [Fact]
+    public void Real_hides_bind_mounts_of_folders_already_shown()
+    {
+        Assert.DoesNotContain(MountInfo.Real(Mounts), m => m.MountPoint.StartsWith("/var/snap", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Real_keeps_sibling_btrfs_subvolumes()
+    {
+        Assert.Equal(new[] { "/", "/home" }, MountInfo.Real(MountInfo.Parse(Btrfs)).Select(m => m.MountPoint));
+    }
+
+    [Fact]
+    public void Real_shows_a_btrfs_top_level_instead_of_the_subvolumes_inside_it_but_keeps_root()
+    {
+        // /@home is reachable as /mnt/pool/@home, so it goes; / never goes.
+        Assert.Equal(new[] { "/", "/mnt/pool" }, MountInfo.Real(MountInfo.Parse(BtrfsPool)).Select(m => m.MountPoint));
+    }
+
+    [Fact]
     public void Of_picks_the_longest_mount_on_a_path_boundary()
     {
         Assert.Equal("/home", MountInfo.Of("/home/ole/x", Mounts)?.MountPoint);
@@ -64,6 +96,22 @@ public class LinuxDrivesTests
         Assert.Equal(MediaKind.Network, LinuxDrives.KindOf(Entry(0, 60, "nfs4"), sys.Root));
         Assert.True(LinuxDrives.IsRemovable(Entry(8, 17), sys.Root));
         Assert.False(LinuxDrives.IsRemovable(Entry(8, 1), sys.Root));
+    }
+
+    [LinuxFact]
+    public void KindOf_finds_the_disk_from_the_source_when_the_device_number_is_anonymous()
+    {
+        using var sys = FakeSys();
+        using var dev = new TempTree().File("sdc2", 0).File("sdb1", 0).Dir("disk/by-id");
+        File.CreateSymbolicLink(Path.Combine(dev.Root, "disk/by-id/ata-HDD-part2"), "../../sdc2");
+        var hdd = new MountEntry(1, 0, 0, 45, "/@home", "/home", "btrfs", Path.Combine(dev.Root, "disk/by-id/ata-HDD-part2"));
+        var usb = new MountEntry(2, 0, 0, 46, "/", "/media/ole/stick", "btrfs", Path.Combine(dev.Root, "sdb1"));
+        Assert.Equal(MediaKind.Hdd, LinuxDrives.KindOf(hdd, sys.Root));
+        Assert.False(LinuxDrives.IsRemovable(hdd, sys.Root));
+        Assert.Equal(MediaKind.Removable, LinuxDrives.KindOf(usb, sys.Root));
+        Assert.True(LinuxDrives.IsRemovable(usb, sys.Root));
+        Assert.False(LinuxDrives.CanTrash("/media/ole/stick/a", [usb], sys.Root));
+        Assert.True(LinuxDrives.CanTrash("/home/a", [hdd], sys.Root));
     }
 
     [LinuxFact]
@@ -104,7 +152,8 @@ public class LinuxDrivesTests
     }
 
     /// <summary>
-    /// A sysfs with an NVMe disk (two partitions), a removable sdb, a spinning sda and a dm-0 on nvme0n1p3.
+    /// A sysfs with an NVMe disk (two partitions), a removable sdb, spinning sda and sdc, and a dm-0 on nvme0n1p3.
+    /// sdb1 and sdc2 are only in <c>class/block</c>, not in <c>dev/block</c>.
     /// </summary>
     private static TempTree FakeSys()
     {
@@ -116,12 +165,18 @@ public class LinuxDrivesTests
         t.File($"{sda}/sda1/partition", 1);
         Write(t, $"{sda}/removable", "0");
         Write(t, $"{sda}/queue/rotational", "1");
+        string sdc = "devices/pci0/ata3/sdc";
+        t.File($"{sdc}/sdc2/partition", 2);
+        Write(t, $"{sdc}/queue/rotational", "1");
         t.Dir("devices/virtual/block/dm-0/slaves").Dir("dev/block");
         Link(t, "devices/virtual/block/dm-0/slaves/nvme0n1p3", $"{nvme}/nvme0n1p3");
         Link(t, "dev/block/259:2", $"{nvme}/nvme0n1p2");
         Link(t, "dev/block/8:17", $"{sdb}/sdb1");
         Link(t, "dev/block/8:1", $"{sda}/sda1");
         Link(t, "dev/block/253:0", "devices/virtual/block/dm-0");
+        t.Dir("class/block");
+        Link(t, "class/block/sdc2", $"{sdc}/sdc2");
+        Link(t, "class/block/sdb1", $"{sdb}/sdb1");
         return t;
     }
 
