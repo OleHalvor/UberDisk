@@ -93,11 +93,13 @@ public static partial class LinuxDrives
     /// <summary>
     /// The kind of disk under a mount, from sysfs. Partitions and device-mapper volumes (LVM, LUKS) are followed to
     /// the disk they sit on. When the mount's device number has no block device (btrfs), the disk is found from the
-    /// mount's source device instead. A mount without any block device (tmpfs) counts as an SSD.
+    /// mount's source device instead. A CD or DVD file system (iso9660, udf) counts as optical, a mount without any
+    /// block device (tmpfs) as an SSD.
     /// </summary>
     public static MediaKind KindOf(MountEntry m, string sysRoot = "/sys")
     {
         if (MountInfo.IsNetwork(m.FsType)) return MediaKind.Network;
+        if (m.FsType is "iso9660" or "udf") return MediaKind.Optical;
         var disk = Disk(m, sysRoot);
         if (disk is null) return MediaKind.Ssd;
         if (Path.GetFileName(disk).StartsWith("nvme", StringComparison.Ordinal)) return MediaKind.NvmeSsd;
@@ -114,9 +116,13 @@ public static partial class LinuxDrives
     /// Whether a path may be moved to the Trash: not on a network share, not on a removable disk and not on a FUSE
     /// file system (NTFS through ntfs-3g is <c>fuseblk</c>), which can't rename without replacing and records no
     /// creation time. A USB SSD that sysfs doesn't flag as removable is allowed. False when no mount holds the path
-    /// (which doesn't happen for an absolute path, since / is always mounted).
+    /// (which doesn't happen for an absolute path, since / is always mounted) and when the mount table can't be read.
     /// </summary>
-    public static bool CanTrash(string path) => CanTrash(path, MountInfo.Read(), "/sys");
+    public static bool CanTrash(string path)
+    {
+        try { return CanTrash(path, MountInfo.Read(), "/sys"); }
+        catch (Exception) { return false; }
+    }
 
     internal static bool CanTrash(string path, IReadOnlyList<MountEntry> mounts, string sysRoot)
     {

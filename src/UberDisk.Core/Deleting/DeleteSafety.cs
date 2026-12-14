@@ -131,11 +131,15 @@ public static class DeleteSafety
     /// <summary>
     /// On Windows only fixed local drives are allowed: network shares and removable drives often have no Recycle
     /// Bin, and the shell may then delete for good. On Linux, <see cref="LinuxDrives.CanTrash(string)"/> (no network
-    /// or removable drives). Elsewhere (tests) always true.
+    /// shares, removable or FUSE drives; false when that can't be checked). Elsewhere (tests) always true.
     /// </summary>
     public static bool HasRecycleBin(string anyPathOnDrive)
     {
-        if (OperatingSystem.IsLinux()) return LinuxDrives.CanTrash(anyPathOnDrive);
+        if (OperatingSystem.IsLinux())
+        {
+            try { return LinuxDrives.CanTrash(anyPathOnDrive); }
+            catch (Exception) { return false; }
+        }
         if (!OperatingSystem.IsWindows()) return true;
         try
         {

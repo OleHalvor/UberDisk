@@ -170,6 +170,22 @@ public class LinuxDrivesTests
     }
 
     [LinuxFact]
+    public void CanTrash_refuses_instead_of_throwing_when_the_mount_cant_be_found()
+    {
+        Assert.False(LinuxDrives.CanTrash("/home/a\0b"));
+        Assert.False(UberDisk.Core.Deleting.DeleteSafety.HasRecycleBin("/home/a\0b"));
+    }
+
+    [LinuxFact]
+    public void KindOf_calls_cd_and_dvd_file_systems_optical()
+    {
+        using var sys = FakeSys();
+        Assert.Equal(MediaKind.Optical, LinuxDrives.KindOf(Entry(8, 1, "iso9660"), sys.Root));
+        Assert.Equal(MediaKind.Optical, LinuxDrives.KindOf(Entry(8, 17, "udf"), sys.Root));
+        Assert.False(new DriveMeta("/mnt/x", "/mnt/x", "x", MediaKind.Optical, 1, 0, true).AutoScan);
+    }
+
+    [LinuxFact]
     public void A_hung_network_share_does_not_hold_up_the_drive_list()
     {
         using var gate = new ManualResetEventSlim();
