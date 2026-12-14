@@ -1,0 +1,149 @@
+using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
+using UberDisk.Core.Drives;
+
+namespace UberDisk.Core.Platform.Linux;
+
+/// <summary>Linux mounts as drive rail cards, what kind of disk each sits on, and whether deleting there is allowed.</summary>
+[SupportedOSPlatform("linux")]
+public static partial class LinuxDrives
+{
+    /// <summary>One card per real mount (see <see cref="MountInfo.Real"/>).</summary>
+    public static IReadOnlyList<DriveMeta> List()
+    {
+        IReadOnlyList<MountEntry> mounts;
+        try { mounts = MountInfo.Real(MountInfo.Read()); }
+        catch (Exception) { return []; }
+
+        var list = new List<DriveMeta>();
+        foreach (var m in mounts)
+        {
+            try { list.Add(From(m)); }
+            catch (Exception) { /* unmounted while listing */ }
+        }
+        return list;
+    }
+
+    private static DriveMeta From(MountEntry m)
+    {
+        var d = new DriveInfo(m.MountPoint);
+        bool ready = d.IsReady;
+        long total = 0, free = 0;
+        if (ready)
+        {
+            try { total = d.TotalSize; free = d.TotalFreeSpace; } catch { ready = false; }
+        }
+        return new DriveMeta(m.MountPoint, m.MountPoint, LabelOf(m), KindOf(m), total, free, ready);
+    }
+
+    /// <summary>
+    /// The kind of disk under a mount, from sysfs. Partitions and device-mapper volumes (LVM, LUKS) are followed to
+    /// the disk they sit on. A mount without a block device (btrfs, tmpfs) counts as an SSD.
+    /// </summary>
+    public static MediaKind KindOf(MountEntry m, string sysRoot = "/sys")
+    {
+        if (MountInfo.IsNetwork(m.FsType)) return MediaKind.Network;
+        var disk = Disk(m, sysRoot);
+        if (disk is null) return MediaKind.Ssd;
+        if (Path.GetFileName(disk).StartsWith("nvme", StringComparison.Ordinal)) return MediaKind.NvmeSsd;
+        if (Flag(disk, "removable") || disk.Contains("/usb", StringComparison.Ordinal)) return MediaKind.Removable;
+        if (Flag(disk, "queue/rotational")) return MediaKind.Hdd;
+        return MediaKind.Ssd;
+    }
+
+    /// <summary>True when sysfs says the mount's disk is removable. No sysfs entry means not removable.</summary>
+    public static bool IsRemovable(MountEntry m, string sysRoot = "/sys") =>
+        Disk(m, sysRoot) is { } disk && Flag(disk, "removable");
+
+    /// <summary>
+    /// Whether a path may be moved to the Trash: not on a network share and not on a removable disk. A USB SSD
+    /// that sysfs doesn't flag as removable is allowed.
+    /// </summary>
+    public static bool CanTrash(string path) => CanTrash(path, MountInfo.Read(), "/sys");
+
+    internal static bool CanTrash(string path, IReadOnlyList<MountEntry> mounts, string sysRoot)
+    {
+        var m = MountInfo.Of(Path.GetFullPath(path), mounts);
+        return m is not null && !MountInfo.IsNetwork(m.FsType) && !IsRemovable(m, sysRoot);
+    }
+
+    /// <summary>The file system label from <c>/dev/disk/by-label</c>; otherwise "Root" for / or the mount folder's name.</summary>
+    public static string LabelOf(MountEntry m, string devRoot = "/dev")
+    {
+        try
+        {
+            var dir = Path.Combine(devRoot, "disk", "by-label");
+            if (m.Source.StartsWith('/') && Directory.Exists(dir))
+            {
+                var source = RealPath(new FileInfo(m.Source));
+                foreach (var link in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+                    if (RealPath(link) == source)
+                        return HexEscape().Replace(link.Name, x => ((char)Convert.ToInt32(x.Groups[1].Value, 16)).ToString());
+            }
+        }
+        catch (Exception) { /* no label */ }
+        return m.MountPoint == "/" ? "Root" : Path.GetFileName(m.MountPoint);
+    }
+
+    /// <summary>Physical cores: distinct sibling lists under <c>cpu*/topology</c>, or the logical count if sysfs has none.</summary>
+    public static int PhysicalCores(string sysRoot = "/sys")
+    {
+        try
+        {
+            var cores = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var cpu in Directory.EnumerateDirectories(Path.Combine(sysRoot, "devices", "system", "cpu"), "cpu*"))
+            {
+                var n = Path.GetFileName(cpu).AsSpan(3);
+                if (n.IsEmpty || !int.TryParse(n, out _)) continue;
+                var topo = Path.Combine(cpu, "topology");
+                var list = Read(Path.Combine(topo, "core_cpus_list")) ?? Read(Path.Combine(topo, "thread_siblings_list"));
+                if (list is not null) cores.Add(list);
+            }
+            if (cores.Count > 0) return cores.Count;
+        }
+        catch (Exception) { /* no sysfs */ }
+        return Environment.ProcessorCount;
+    }
+
+    /// <summary>The sysfs folder of the whole disk under a mount, or null when the mount has no block device.</summary>
+    private static string? Disk(MountEntry m, string sysRoot)
+    {
+        var dev = RealPath(new DirectoryInfo(Path.Combine(sysRoot, "dev", "block", $"{m.Major}:{m.Minor}")));
+        return dev is null ? null : WholeDisk(dev, 0);
+    }
+
+    private static string WholeDisk(string dev, int depth)
+    {
+        if (File.Exists(Path.Combine(dev, "partition"))) dev = Path.GetDirectoryName(dev)!;
+        if (depth < 8 && Path.GetFileName(dev).StartsWith("dm-", StringComparison.Ordinal))
+        {
+            var slaves = new DirectoryInfo(Path.Combine(dev, "slaves"));
+            var first = slaves.Exists ? slaves.EnumerateFileSystemInfos().MinBy(s => s.Name, StringComparer.Ordinal) : null;
+            if (first is not null && RealPath(first) is { } next) return WholeDisk(next, depth + 1);
+        }
+        return dev;
+    }
+
+    /// <summary>The path with its symlinks followed, or null if it doesn't exist.</summary>
+    private static string? RealPath(FileSystemInfo f)
+    {
+        try
+        {
+            var path = (f.LinkTarget is null ? f : f.ResolveLinkTarget(returnFinalTarget: true))?.FullName;
+            return path is not null && Path.Exists(path) ? path : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    private static bool Flag(string dir, string file) => Read(Path.Combine(dir, file)) == "1";
+
+    private static string? Read(string path)
+    {
+        try { return File.ReadAllText(path).Trim(); }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>udev's escape for unsafe characters in by-label names, e.g. <c>\x20</c> for a space.</summary>
+    [GeneratedRegex(@"\\x([0-9a-fA-F]{2})")]
+    private static partial Regex HexEscape();
+}
