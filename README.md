@@ -22,7 +22,7 @@ issue.
 
 ## Build and run
 
-You need the .NET 8 SDK or newer (`dotnet --version`). The app targets .NET 8 and also runs on newer runtimes.
+You need the .NET 10 SDK or newer (`dotnet --version`). The app targets .NET 10 and also runs on newer runtimes.
 
 ```
 build.cmd            :: builds Release into .\publish and starts UberDisk.exe

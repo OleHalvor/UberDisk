@@ -1,6 +1,6 @@
 @echo off
 rem Builds UberDisk (Release) into .\publish and starts it.
-rem   build.cmd            quick build (needs the .NET 8 desktop runtime to run)
+rem   build.cmd            quick build (needs the .NET 10 desktop runtime to run)
 rem   build.cmd release    the GitHub download: one self-contained UberDisk.exe, zipped into dist\UberDisk-win-x64.zip
 setlocal
 cd /d "%~dp0"
