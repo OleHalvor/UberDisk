@@ -151,6 +151,24 @@ public class LinuxDrivesTests
         Assert.True(LinuxDrives.CanTrash("/run/user/1000/a", Mounts, sys.Root));  // its own tmpfs mount
     }
 
+    /// <summary>NTFS through ntfs-3g (fuseblk) on a fixed disk, and a FUSE cloud drive.</summary>
+    private const string Fuse = """
+        22 1 253:0 / / rw,relatime shared:1 - ext4 /dev/mapper/vg-root rw
+        60 22 8:1 / /media/ole/Windows rw,nosuid,nodev,relatime shared:100 - fuseblk /dev/sda1 rw,user_id=0,group_id=0,allow_other,blksize=4096
+        61 22 0:80 / /home/ole/Drive rw,nosuid,nodev,relatime shared:101 - fuse.rclone gdrive: rw,user_id=1000,group_id=1000
+        """;
+
+    [LinuxFact]
+    public void CanTrash_refuses_ntfs_3g_and_other_fuse_file_systems()
+    {
+        using var sys = FakeSys();
+        var mounts = MountInfo.Parse(Fuse);
+        Assert.False(LinuxDrives.IsRemovable(mounts[1], sys.Root));
+        Assert.False(LinuxDrives.CanTrash("/media/ole/Windows/a", mounts, sys.Root));
+        Assert.False(LinuxDrives.CanTrash("/home/ole/Drive/a", mounts, sys.Root));
+        Assert.True(LinuxDrives.CanTrash("/home/ole/a", mounts, sys.Root));
+    }
+
     [LinuxFact]
     public void LabelOf_uses_by_label_links_then_falls_back_to_the_folder_name()
     {

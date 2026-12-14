@@ -707,6 +707,7 @@ public class DeleteTests
             Assert.DoesNotContain("Recycle Bin", text);
             Assert.DoesNotContain("Explorer", text);
             Assert.DoesNotContain("Windows", text);
+            if (b != DeleteBlock.None) Assert.NotEqual(b.ToString(), text);
         }
         Assert.Equal("Moved to the Trash.", new DeleteResult(DeleteOutcome.Deleted).Message);
     }
@@ -767,6 +768,20 @@ public class DeleteTests
 
         Assert.Equal(DeleteBlock.Unreadable, block);
         Assert.Null(id);
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void An_item_without_a_birth_time_cant_be_identified()
+    {
+        using var t = Sample();
+        var file = Path.Combine(t.Root, "photos.zip");
+        var photos = Path.Combine(t.Root, "photos");
+        static FileStat? NoBirth(string p) => LibC.TryStat(p, out var st) ? st with { BirthTicks = 0 } : null;
+
+        Assert.Equal((DeleteBlock.CantIdentify, (string?)null), DeleteSafety.CheckDisk(file, false, () => Mounts("/"), NoBirth));
+        Assert.Equal((DeleteBlock.CantIdentify, (string?)null), DeleteSafety.CheckDisk(photos, true, () => Mounts("/"), NoBirth));
+        Assert.Equal((DeleteBlock.Unreadable, (string?)null), DeleteSafety.CheckDisk(file, false, () => Mounts("/"), _ => null));
     }
 
     [Fact]

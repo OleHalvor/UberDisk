@@ -57,17 +57,21 @@ public static partial class LinuxDrives
         Disk(m, sysRoot) is { } disk && Flag(disk, "removable");
 
     /// <summary>
-    /// Whether a path may be moved to the Trash: not on a network share and not on a removable disk. A USB SSD
-    /// that sysfs doesn't flag as removable is allowed. False when no mount holds the path, which doesn't happen
-    /// for an absolute path since / is always mounted.
+    /// Whether a path may be moved to the Trash: not on a network share, not on a removable disk and not on a FUSE
+    /// file system (NTFS through ntfs-3g is <c>fuseblk</c>), which can't rename without replacing and records no
+    /// creation time. A USB SSD that sysfs doesn't flag as removable is allowed. False when no mount holds the path
+    /// (which doesn't happen for an absolute path, since / is always mounted).
     /// </summary>
     public static bool CanTrash(string path) => CanTrash(path, MountInfo.Read(), "/sys");
 
     internal static bool CanTrash(string path, IReadOnlyList<MountEntry> mounts, string sysRoot)
     {
         var m = MountInfo.Of(Path.GetFullPath(path), mounts);
-        return m is not null && !MountInfo.IsNetwork(m.FsType) && !IsRemovable(m, sysRoot);
+        return m is not null && !MountInfo.IsNetwork(m.FsType) && !IsFuse(m.FsType) && !IsRemovable(m, sysRoot);
     }
+
+    private static bool IsFuse(string fsType) =>
+        fsType == "fuseblk" || fsType.StartsWith("fuse.", StringComparison.Ordinal);
 
     /// <summary>The file system label from <c>/dev/disk/by-label</c>; otherwise "Root" for / or the mount folder's name.</summary>
     public static string LabelOf(MountEntry m, string devRoot = "/dev")

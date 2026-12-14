@@ -39,6 +39,8 @@ public enum DeleteBlock
     NotConfirmed,
     /// <summary>Not a fixed local drive (network, removable): Windows may delete for good there instead of recycling.</summary>
     NoRecycleBin,
+    /// <summary>The file system records no creation time, so a replaced item couldn't be told apart (Linux only).</summary>
+    CantIdentify,
 }
 
 /// <summary>
@@ -84,6 +86,7 @@ public static class DeleteSafety
         DeleteBlock.Unreadable => "Part of the folder couldn't be read, so UberDisk can't check everything inside. Nothing was deleted.",
         DeleteBlock.NotConfirmed => "The path doesn't match the one you confirmed. Nothing was deleted.",
         DeleteBlock.NoRecycleBin => "This isn't a fixed local drive, so Windows might delete it for good instead of using the Recycle Bin. Delete it in Explorer.",
+        DeleteBlock.CantIdentify => "UberDisk can't make sure it would delete exactly the item you confirmed. Delete it in Explorer.",
         _ => b.ToString(),
     };
 
@@ -105,7 +108,8 @@ public static class DeleteSafety
         DeleteBlock.ContainsLink => "The folder has a symbolic link or another mounted drive inside. Delete it in the file manager.",
         DeleteBlock.Unreadable => "Part of the folder couldn't be read, so UberDisk can't check everything inside. Nothing was deleted.",
         DeleteBlock.NotConfirmed => "The path doesn't match the one you confirmed. Nothing was deleted.",
-        DeleteBlock.NoRecycleBin => "This is a network or removable drive, where the Trash may not work. Delete it in the file manager.",
+        DeleteBlock.NoRecycleBin => "This drive is a network share, removable media, or uses a file system (such as NTFS through ntfs-3g) where UberDisk can't move items to the Trash safely. Delete it in the file manager.",
+        DeleteBlock.CantIdentify => "This drive doesn't record when files were created, so UberDisk can't make sure it moves exactly the item you confirmed. Delete it in the file manager.",
         _ => b.ToString(),
     };
 
@@ -215,7 +219,8 @@ public static class DeleteSafety
     public static (DeleteBlock block, string? identity) CheckDisk(string path, bool isDirectory) =>
         CheckDisk(path, isDirectory, MountInfo.Read);
 
-    internal static (DeleteBlock block, string? identity) CheckDisk(string path, bool isDirectory, Func<IReadOnlyList<MountEntry>> readMounts)
+    internal static (DeleteBlock block, string? identity) CheckDisk(string path, bool isDirectory, Func<IReadOnlyList<MountEntry>> readMounts,
+        Func<string, FileStat?>? statOf = null)
     {
         FileSystemInfo info = isDirectory ? new DirectoryInfo(path) : new FileInfo(path);
         try
@@ -239,6 +244,7 @@ public static class DeleteSafety
                 var inner = CheckContents((DirectoryInfo)info);
                 if (inner != DeleteBlock.None) return (inner, null);
             }
+            if (OperatingSystem.IsLinux()) return LinuxDiskIdentity(info.FullName, isDirectory, statOf);
             var identity = Identity(info);
             if (identity == null) return (DeleteBlock.Unreadable, null);
             return (DeleteBlock.None, identity);
@@ -314,6 +320,19 @@ public static class DeleteSafety
             return $"{kind}:{info.CreationTimeUtc.Ticks}:{info.LastWriteTimeUtc.Ticks}:{(info is FileInfo f ? f.Length : 0)}";
         var id = WindowsFileId(info.FullName);
         return id == null ? null : $"{kind}:{id}";
+    }
+
+    /// <summary>
+    /// The Linux identity for <see cref="CheckDisk(string, bool)"/>: <see cref="DeleteBlock.Unreadable"/> when the item
+    /// can't be stat'ed, <see cref="DeleteBlock.CantIdentify"/> when its file system records no birth time.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static (DeleteBlock block, string? identity) LinuxDiskIdentity(string path, bool isDirectory, Func<string, FileStat?>? statOf)
+    {
+        var st = statOf != null ? statOf(path) : LibC.TryStat(path, out var s) ? s : null;
+        if (st is not { } stat) return (DeleteBlock.Unreadable, null);
+        var identity = LinuxIdentity(stat, isDirectory);
+        return identity == null ? (DeleteBlock.CantIdentify, null) : (DeleteBlock.None, identity);
     }
 
     /// <summary>Kind, device, inode and birth time; null without a birth time, since ext4 hands a freed inode out again.</summary>
