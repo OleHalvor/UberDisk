@@ -1,0 +1,121 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using UberDisk.Core.Platform.Linux;
+
+namespace UberDisk.Core.Tests;
+
+[SupportedOSPlatform("linux")]
+public class LibCTests
+{
+    [LinuxFact]
+    public void TryStat_file()
+    {
+        using var t = new TempTree().File("a", 10_000);
+        Assert.True(LibC.TryStat(Path.Combine(t.Root, "a"), out var st));
+        Assert.Equal(FileKind.File, st.Kind);
+        Assert.Equal(10_000, st.Size);
+        Assert.True(st.Blocks * 512 >= 10_000);
+        Assert.Equal(1u, st.Nlink);
+        Assert.NotEqual(0ul, st.Ino);
+    }
+
+    [LinuxFact]
+    public void TryStat_matches_coreutils_stat()
+    {
+        using var t = new TempTree().File("a", 10_000);
+        var p = Path.Combine(t.Root, "a");
+        Assert.True(LibC.TryStat(p, out var st));
+        var f = Stat(p, "%i %d %h %b %s %W").Split(' ');
+        Assert.Equal(ulong.Parse(f[0]), st.Ino);
+        Assert.Equal(ulong.Parse(f[1]), st.Dev);
+        Assert.Equal(uint.Parse(f[2]), st.Nlink);
+        Assert.Equal(long.Parse(f[3]), st.Blocks);
+        Assert.Equal(long.Parse(f[4]), st.Size);
+        long birth = long.Parse(f[5]);
+        if (birth == 0) Assert.Equal(0, st.BirthTicks);
+        else Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(birth).UtcTicks, st.BirthTicks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
+    }
+
+    [LinuxFact]
+    public void TryStat_directory()
+    {
+        using var t = new TempTree().Dir("d");
+        Assert.True(LibC.TryStat(Path.Combine(t.Root, "d"), out var st));
+        Assert.Equal(FileKind.Directory, st.Kind);
+    }
+
+    [LinuxFact]
+    public void TryStat_hardlink()
+    {
+        using var t = new TempTree().File("a", 100);
+        string a = Path.Combine(t.Root, "a"), b = Path.Combine(t.Root, "b");
+        LibC.Link(a, b);
+        Assert.True(LibC.TryStat(a, out var sa));
+        Assert.True(LibC.TryStat(b, out var sb));
+        Assert.Equal(2u, sa.Nlink);
+        Assert.Equal(2u, sb.Nlink);
+        Assert.Equal((sa.Dev, sa.Ino), (sb.Dev, sb.Ino));
+    }
+
+    [LinuxFact]
+    public void TryStat_symlink_not_followed()
+    {
+        using var t = new TempTree().Dir("d");
+        var l = Path.Combine(t.Root, "l");
+        File.CreateSymbolicLink(l, Path.Combine(t.Root, "d"));
+        Assert.True(LibC.TryStat(l, out var st));
+        Assert.Equal(FileKind.Symlink, st.Kind);
+    }
+
+    [LinuxFact]
+    public void TryStat_sparse()
+    {
+        using var t = new TempTree();
+        var p = Path.Combine(t.Root, "sparse");
+        using (var fs = new FileStream(p, FileMode.CreateNew)) fs.SetLength(1L << 30);
+        Assert.True(LibC.TryStat(p, out var st));
+        Assert.Equal(1L << 30, st.Size);
+        Assert.True(st.Blocks * 512 < 1L << 20);
+    }
+
+    [LinuxFact]
+    public void Rename_moves_and_missing_source_throws_IOException()
+    {
+        using var t = new TempTree().File("a", 10);
+        string a = Path.Combine(t.Root, "a"), b = Path.Combine(t.Root, "b");
+        LibC.Rename(a, b);
+        Assert.False(File.Exists(a));
+        Assert.True(File.Exists(b));
+        var ex = Assert.Throws<IOException>(() => LibC.Rename(a, Path.Combine(t.Root, "c")));
+        Assert.Contains(a, ex.Message);
+    }
+
+    [LinuxFact]
+    public void TryStat_missing()
+    {
+        using var t = new TempTree();
+        Assert.False(LibC.TryStat(Path.Combine(t.Root, "nope"), out _));
+    }
+
+    [LinuxFact]
+    public void GetUid_matches_id()
+    {
+        var psi = new ProcessStartInfo("id", "-u") { RedirectStandardOutput = true };
+        using var p = Process.Start(psi)!;
+        var s = p.StandardOutput.ReadToEnd().Trim();
+        p.WaitForExit();
+        Assert.Equal(uint.Parse(s), LibC.GetUid());
+    }
+
+    private static string Stat(string path, string format)
+    {
+        var psi = new ProcessStartInfo("stat") { RedirectStandardOutput = true };
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add(format);
+        psi.ArgumentList.Add(path);
+        using var p = Process.Start(psi)!;
+        var s = p.StandardOutput.ReadToEnd().Trim();
+        p.WaitForExit();
+        return s;
+    }
+}
