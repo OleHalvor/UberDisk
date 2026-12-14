@@ -1,11 +1,14 @@
 using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using UberDisk.Core.Deleting;
 using UberDisk.Core.Drives;
 using UberDisk.Core.Model;
 using UberDisk.Core.Platform;
@@ -40,6 +43,7 @@ public partial class MainWindow : Window
         VersionText.Text = $"UberDisk {App.Version}";
         if (!OperatingSystem.IsWindows()) DriveKeyHint.Text = "1–9"; // no drive letters: the nth card
         ApplyAnimationSetting();
+        Chart.MenuRequested += OnMenuRequested;
         Chart.BackRequested += () => Nav?.Back();
         Chart.ForwardRequested += () => Nav?.Forward();
 
@@ -375,6 +379,165 @@ public partial class MainWindow : Window
 
     private void HideHoverCard() => HoverCard.IsVisible = false;
 
+    // ======================= Context menu =======================
+
+    private static readonly Cursor WaitCursor = new(StandardCursorType.Wait);
+
+    // Opened only from MenuRequested: a ContextMenu set on the chart would open a second time on Avalonia's own
+    // ContextRequested.
+    private void OnMenuRequested(Segment? seg, bool center, Point p)
+    {
+        Node? node = seg?.Node ?? Chart.CenterNode;
+        if (node == null || node is DirNode { IsSynthetic: true }) return;
+        HideHoverCard();
+        // Delete is offered only for what is under the mouse: a segment or the centre disc. Empty space and the
+        // free-space arc fall back to the centre folder's menu for Explorer/Copy path, but never offer Delete.
+        BuildMenu(node, allowDelete: seg != null || center).Open(Chart);
+    }
+
+    private ContextMenu BuildMenu(Node node, bool allowDelete)
+    {
+        var menu = new ContextMenu();
+        var title = new TextBlock { MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis };
+        title.Inlines = new InlineCollection
+        {
+            new Run(node.Name) { FontWeight = FontWeight.SemiBold },
+            new Run(" · " + Format.Bytes(node.Size)) { Foreground = (IBrush)Resource("TextDim") },
+        };
+        menu.Items.Add(new MenuItem { Header = title, IsHitTestVisible = false, Focusable = false });
+        menu.Items.Add(new Separator());
+
+        bool isDir = node is DirNode;
+        string folderPath = node is FileNode { IsAggregate: true } ? node.Parent!.FullPath : node.FullPath;
+
+        if (isDir && node != Chart.CenterNode)
+            menu.Items.Add(Item(Icons.Zoom, "Zoom into folder", null, () => Nav?.ZoomTo((DirNode)node)));
+        if (!Demo.On)
+            menu.Items.Add(Item(Icons.OpenFolder, OperatingSystem.IsWindows() ? "Open in Explorer" : "Open in file manager",
+                new KeyGesture(Key.E, KeyModifiers.Control), () => OpenInFileManager(node)));
+        menu.Items.Add(Item(Icons.Copy, "Copy path", new KeyGesture(Key.C, KeyModifiers.Control), () => CopyPath(folderPath)));
+        if (isDir && ActiveSession?.State == ScanState.Done)
+            menu.Items.Add(Item(Icons.Rescan, node.Parent == null ? "Rescan drive" : "Rescan this folder only",
+                node.Parent == null ? new KeyGesture(Key.F5) : null, () => RescanFolder((DirNode)node)));
+        if (allowDelete && !Demo.On && ActiveSession is { } s)
+        {
+            var block = DeleteSafety.CheckTree(node, s.Tree, s.State != ScanState.Done);
+            if (block is not (DeleteBlock.DriveRoot or DeleteBlock.Synthetic or DeleteBlock.NotInTree))
+            {
+                menu.Items.Add(new Separator());
+                var del = Item(Icons.Delete, node.IsDirectory ? "Delete folder…" : "Delete file…", null, () => DeleteNode(node, s));
+                if (block != DeleteBlock.None)
+                {
+                    del.IsEnabled = false;
+                    ToolTip.SetTip(del, DeleteSafety.Explain(block));
+                    ToolTip.SetShowOnDisabled(del, true);
+                }
+                menu.Items.Add(del);
+            }
+        }
+        return menu;
+    }
+
+    /// <summary>
+    /// Delete: checks, then the confirmation with the full path, then the Recycle Bin (the Trash on Linux) for
+    /// exactly that path. Every check runs again right before the move (see <see cref="Deleter"/>).
+    /// </summary>
+    private async void DeleteNode(Node node, DriveSession s)
+    {
+        if (Demo.On) return; // demo paths may exist on the real disk
+        DeletePlan? plan;
+        DeleteBlock block;
+        var tree = s.Tree;
+        bool running = s.State != ScanState.Done;
+        Cursor = WaitCursor;
+        try { (plan, block) = await Task.Run(() => DeleteSafety.Plan(node, tree, running)); }
+        finally { Cursor = null; }
+        if (plan == null)
+        {
+            await MessageWindow.ShowAsync(this, "Can't delete", DeleteSafety.Explain(block));
+            return;
+        }
+
+        var dlg = new ConfirmDeleteWindow(plan);
+        if (!await dlg.ShowDialog<bool>(this) || dlg.ConfirmedPath == null) return;
+
+        DeleteResult result;
+        Cursor = WaitCursor;
+        try
+        {
+            var deleter = new Deleter(Recyclers.CreateDefault(TryGetPlatformHandle()?.Handle ?? IntPtr.Zero));
+            result = deleter.Execute(plan, dlg.ConfirmedPath, s.Tree, s.State != ScanState.Done, _scans.SyncRoot);
+        }
+        finally { Cursor = null; }
+
+        if (result.Outcome == DeleteOutcome.Deleted)
+        {
+            // The chart is redrawn only after this, so it goes straight from before to after: the deleted item now
+            // counts in the Recycle Bin's (Trash's) folder, as a rescan would show it.
+            Cursor = WaitCursor;
+            try { await _scans.AfterDeleteAsync(s.Meta.Root); }
+            catch (Exception) { /* the delete itself worked; a rescan puts the numbers right */ }
+            finally { Cursor = null; }
+            UpdateAll();
+        }
+        else
+            await MessageWindow.ShowAsync(this, "Not deleted", result.Message);
+    }
+
+    private static MenuItem Item(string glyph, string text, KeyGesture? gesture, Action action)
+    {
+        var mi = new MenuItem
+        {
+            Header = text,
+            InputGesture = gesture,
+            Icon = new TextBlock
+            {
+                Text = glyph,
+                FontFamily = (FontFamily)Resource("IconFont"),
+                FontSize = 16,
+                Foreground = (IBrush)Resource("TextDim"),
+            },
+        };
+        mi.Click += (_, _) => action();
+        return mi;
+    }
+
+    private async void OpenInFileManager(Node node)
+    {
+        if (Demo.On) return;
+        try
+        {
+            if (node is FileNode { IsAggregate: true } agg) Shell.ShowInFileManager(agg.Parent!.FullPath, select: false);
+            else Shell.ShowInFileManager(node.FullPath, select: node is FileNode);
+        }
+        catch (Exception ex)
+        {
+            await MessageWindow.ShowAsync(this, OperatingSystem.IsWindows() ? "Couldn't open Explorer" : "Couldn't open the file manager", ex.Message);
+        }
+    }
+
+    private async void CopyPath(string path)
+    {
+        try
+        {
+            if (Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(path);
+                await clipboard.FlushAsync(); // keep it after the app closes, where the platform can
+            }
+        }
+        catch { /* clipboard busy; ignore */ }
+    }
+
+    private async void RescanFolder(DirNode node)
+    {
+        if (_active == null) return;
+        if (node.Parent == null) { Rescan(); return; }
+        ScanInfo.Text = $"Rescanning {node.FullPath}…";
+        await _scans.RescanFolderAsync(_active, node);
+        UpdateAll();
+    }
+
     // ======================= Commands =======================
 
     private void Rescan()
@@ -437,6 +600,18 @@ public partial class MainWindow : Window
             case Key.BrowserForward:
                 Nav?.Forward();
                 break;
+            case Key.E when mods == KeyModifiers.Control:
+            {
+                var target = Chart.Hover?.Node ?? Chart.CenterNode;
+                if (target != null) OpenInFileManager(target);
+                break;
+            }
+            case Key.C when mods == KeyModifiers.Control:
+            {
+                var n = Chart.Hover?.Node ?? Chart.CenterNode;
+                if (n != null) CopyPath(n is FileNode { IsAggregate: true } ? n.Parent!.FullPath : n.FullPath);
+                break;
+            }
             case >= Key.A and <= Key.Z when mods == KeyModifiers.None && OperatingSystem.IsWindows():
                 string root = $"{(char)('A' + (key - Key.A))}:\\";
                 if (_cards.Any(c => string.Equals(c.Root, root, PathCompare.Comparison))) Activate(root);

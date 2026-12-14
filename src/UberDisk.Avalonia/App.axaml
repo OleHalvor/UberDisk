@@ -174,7 +174,8 @@
       <Setter Property="Padding" Value="10,8" />
       <Setter Property="CornerRadius" Value="5" />
     </Style>
-    <Style Selector="ContextMenu MenuItem:pointerover /template/ Border#PART_LayoutRoot">
+    <!-- :selected is the item the keyboard is on (the pointer selects too); highlighted like hover. -->
+    <Style Selector="ContextMenu MenuItem:pointerover /template/ Border#PART_LayoutRoot, ContextMenu MenuItem:selected /template/ Border#PART_LayoutRoot">
       <Setter Property="Background" Value="{StaticResource MenuHover}" />
     </Style>
     <Style Selector="ContextMenu MenuItem /template/ TextBlock#PART_InputGestureText">
