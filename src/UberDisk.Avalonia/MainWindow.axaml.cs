@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -19,9 +20,11 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<DriveCard> _cards = new();
     private readonly Dictionary<string, Navigator> _nav = new(PathCompare.Comparer);
     private readonly DispatcherTimer _tick;
+    private readonly DispatcherTimer _driveRefresh;
     private string? _active;
     private DirNode? _shownTree;
     private bool _wasScanning;
+    private bool _refreshingDrives;
 
     public MainWindow()
     {
@@ -32,16 +35,27 @@ public partial class MainWindow : Window
         Chart.SegmentClicked += OnSegmentClicked;
         Chart.CenterClicked += () => Nav?.Up();
         Chart.HoverChanged += OnHoverChanged;
+        AppSettings.Load();
+        RestorePlacement();
         VersionText.Text = $"UberDisk {App.Version}";
-        ApplyViewSettings();
+        if (!OperatingSystem.IsWindows()) DriveKeyHint.Text = "1–9"; // no drive letters: the nth card
+        ApplyAnimationSetting();
+        Chart.BackRequested += () => Nav?.Back();
+        Chart.ForwardRequested += () => Nav?.Forward();
 
         // Scan events arrive on worker threads; just poke the UI.
         _scans.Changed += _ => Dispatcher.UIThread.Post(UpdateAll, DispatcherPriority.Background);
 
         // While anything scans, refresh the cards and the live chart a few times a second.
         _tick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => OnTick());
+        _driveRefresh = new DispatcherTimer(TimeSpan.FromSeconds(15), DispatcherPriority.Background, (_, _) => RefreshDrivesAsync());
 
         Opened += async (_, _) => await StartAsync();
+        Closing += (_, _) => SavePlacement();
+        PositionChanged += (_, e) => { if (WindowState == WindowState.Normal) _normalPos = e.Point; };
+        SizeChanged += (_, _) => { if (WindowState == WindowState.Normal) _normalSize = ClientSize; };
+        AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
+        PointerReleased += OnWindowPointerReleased;
         Footer.SizeChanged += (_, _) => FitFooter();
     }
 
@@ -64,8 +78,23 @@ public partial class MainWindow : Window
         if (first != null) Activate(first.Root);
         _scans.QueueAllInBackground();
         _tick.Start();
+        _driveRefresh.Start();
         UpdateAll();
         if (Demo.ShotsDir is { } shots) await TakeDemoShotsAsync(shots);
+    }
+
+    private async void RefreshDrivesAsync()
+    {
+        if (_refreshingDrives) return;
+        _refreshingDrives = true;
+        try
+        {
+            var drives = await Task.Run(Demo.ListDrives);
+            _scans.UpdateDrives(drives);
+            SyncCards();
+            UpdateAll();
+        }
+        finally { _refreshingDrives = false; }
     }
 
     private void SyncCards()
@@ -182,7 +211,7 @@ public partial class MainWindow : Window
         Chart.Live = scanning;
         Chart.Fill = fill;
         var meta = s.Meta;
-        Chart.FreeFraction = ShowFree && meta.TotalBytes > 0 ? (double)meta.FreeBytes / meta.TotalBytes : 0;
+        Chart.FreeFraction = AppSettings.ShowFree && meta.TotalBytes > 0 ? (double)meta.FreeBytes / meta.TotalBytes : 0;
         // Centre counts up from the live scan even while the previous result is drawn.
         Chart.CenterText = CenterFor(s, liveCenter);
         if (treeChanged || center != Chart.CenterNode) Chart.Show(tree, center);
@@ -348,26 +377,136 @@ public partial class MainWindow : Window
 
     // ======================= Commands =======================
 
+    private void Rescan()
+    {
+        var s = ActiveSession;
+        if (s == null) return;
+        if (s.State == ScanState.Scanning) _scans.Stop(s.Meta.Root);
+        else _scans.Rescan(s.Meta.Root, Nav?.Path);
+        UpdateAll();
+    }
+
+    private void Rescan_Click(object? sender, RoutedEventArgs e) => Rescan();
     private void Back_Click(object? sender, RoutedEventArgs e) => Nav?.Back();
     private void Forward_Click(object? sender, RoutedEventArgs e) => Nav?.Forward();
     private void Up_Click(object? sender, RoutedEventArgs e) => Nav?.Up();
+    private void Version_Click(object? sender, RoutedEventArgs e) => Shell.OpenUrl(App.RepoUrl + "/releases");
+
+    private void Card_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.InitialPressMouseButton != MouseButton.Left || sender is not Control { DataContext: DriveCard card } c) return;
+        // The pointer is captured on press: only a release over the card counts as a click.
+        if (!new Rect(c.Bounds.Size).Contains(e.GetPosition(c))) return;
+        if (!string.Equals(card.Root, _active, PathCompare.Comparison)) Activate(card.Root);
+    }
+
+    private void CardRescan_Click(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Control { DataContext: DriveCard card })
+        {
+            if (!string.Equals(card.Root, _active, PathCompare.Comparison)) Activate(card.Root);
+            else Rescan();
+        }
+    }
+
+    private void OnWindowPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.InitialPressMouseButton == MouseButton.XButton1) Nav?.Back();
+        else if (e.InitialPressMouseButton == MouseButton.XButton2) Nav?.Forward();
+    }
+
+    private void OnKey(object? sender, KeyEventArgs e)
+    {
+        var key = e.Key;
+        var mods = e.KeyModifiers;
+        switch (key)
+        {
+            case Key.F5:
+                Rescan();
+                break;
+            case Key.Back:
+            case Key.Up when mods == KeyModifiers.Alt:
+                Nav?.Up();
+                break;
+            case Key.Left when mods == KeyModifiers.Alt:
+            case Key.BrowserBack:
+                Nav?.Back();
+                break;
+            case Key.Right when mods == KeyModifiers.Alt:
+            case Key.BrowserForward:
+                Nav?.Forward();
+                break;
+            case >= Key.A and <= Key.Z when mods == KeyModifiers.None && OperatingSystem.IsWindows():
+                string root = $"{(char)('A' + (key - Key.A))}:\\";
+                if (_cards.Any(c => string.Equals(c.Root, root, PathCompare.Comparison))) Activate(root);
+                else return;
+                break;
+            // No drive letters: 1–9 pick the nth card in the rail.
+            case >= Key.D1 and <= Key.D9 when mods == KeyModifiers.None && !OperatingSystem.IsWindows():
+                if (!ActivateNth(key - Key.D1)) return;
+                break;
+            case >= Key.NumPad1 and <= Key.NumPad9 when mods == KeyModifiers.None && !OperatingSystem.IsWindows():
+                if (!ActivateNth(key - Key.NumPad1)) return;
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    private bool ActivateNth(int index)
+    {
+        if (index >= _cards.Count) return false;
+        Activate(_cards[index].Root);
+        return true;
+    }
 
     // ======================= View settings =======================
 
-    /// <summary>Free space shown as an empty arc in the drive view (the WPF app's default).</summary>
-    private bool ShowFree { get; } = true;
-
-    /// <summary>Applies the chart's look (the WPF app's defaults) and labels the footer toggles to match.</summary>
-    private void ApplyViewSettings()
+    private void AnimToggle_Click(object? sender, RoutedEventArgs e)
     {
-        Chart.AnimationStyle = ScanAnimation.Spiral;
-        AnimToggle.Content = $"Animation: {Chart.AnimationStyle.ToString().ToLowerInvariant()}";
-        Chart.Colors = SizeStyle.Ember;
-        ColorToggle.Content = $"Colour: {Chart.Colors.ToString().ToLowerInvariant()}";
-        Chart.RingStyle = RingStyle.Thinning;
-        RingToggle.Content = Chart.RingStyle == RingStyle.Even ? "Rings: even" : "Rings: thin";
-        FreeToggle.Content = ShowFree ? "Free space: shown" : "Free space: hidden";
+        var all = Enum.GetValues<ScanAnimation>();
+        AppSettings.Animation = all[(Array.IndexOf(all, AppSettings.Animation) + 1) % all.Length];
+        AppSettings.Save();
+        ApplyAnimationSetting();
+    }
+
+    private void ApplyAnimationSetting()
+    {
+        Chart.AnimationStyle = AppSettings.Animation;
+        AnimToggle.Content = $"Animation: {AppSettings.Animation.ToString().ToLowerInvariant()}";
+        Chart.Colors = AppSettings.Colors;
+        ColorToggle.Content = $"Colour: {AppSettings.Colors.ToString().ToLowerInvariant()}";
+        Chart.RingStyle = AppSettings.Rings;
+        RingToggle.Content = AppSettings.Rings == RingStyle.Even ? "Rings: even" : "Rings: thin";
+        FreeToggle.Content = AppSettings.ShowFree ? "Free space: shown" : "Free space: hidden";
+        if (IsLoaded) UpdateView();
         FitFooter();
+        // Again once the new labels have been laid out.
+        Dispatcher.UIThread.Post(FitFooter, DispatcherPriority.Loaded);
+    }
+
+    private void ColorToggle_Click(object? sender, RoutedEventArgs e)
+    {
+        var all = Enum.GetValues<SizeStyle>();
+        AppSettings.Colors = all[(Array.IndexOf(all, AppSettings.Colors) + 1) % all.Length];
+        AppSettings.Save();
+        ApplyAnimationSetting();
+    }
+
+    private void FreeToggle_Click(object? sender, RoutedEventArgs e)
+    {
+        AppSettings.ShowFree = !AppSettings.ShowFree;
+        AppSettings.Save();
+        ApplyAnimationSetting();
+    }
+
+    private void RingToggle_Click(object? sender, RoutedEventArgs e)
+    {
+        AppSettings.Rings = AppSettings.Rings == RingStyle.Even ? RingStyle.Thinning : RingStyle.Even;
+        AppSettings.Save();
+        ApplyAnimationSetting();
     }
 
     /// <summary>Hides the shortcut hints when the window is too narrow for them and the scan info together.</summary>
@@ -380,5 +519,45 @@ public partial class MainWindow : Window
         bool fits = Hints.DesiredSize.Width + ScanInfo.DesiredSize.Width + Toggles.DesiredSize.Width + 48 <= Footer.Bounds.Width;
         // Opacity, not IsVisible: a hidden control measures as zero, and the next fit check needs its width.
         Hints.Opacity = fits ? 1 : 0;
+    }
+
+    // ======================= Window place =======================
+
+    // The last position and size while neither maximized nor minimized: what is saved for those states.
+    private PixelPoint? _normalPos;
+    private Size? _normalSize;
+
+    /// <summary>Opens where the window was last closed, if that spot is still on a screen.</summary>
+    private void RestorePlacement()
+    {
+        if (Demo.On || AppSettings.Window is not { } w) return;
+        double w2 = Math.Max(w.Width, MinWidth), h2 = Math.Max(w.Height, MinHeight);
+        // At least a grabbable strip of the title bar must be on a screen (a monitor may be gone).
+        var at = new PixelPoint(w.X, w.Y);
+        bool onScreen = Screens.All.Any(s =>
+        {
+            var titleBar = new PixelRect(at.X + (int)(40 * s.Scaling), at.Y,
+                Math.Max((int)((w2 - 80) * s.Scaling), 1), (int)(30 * s.Scaling));
+            return s.Bounds.Intersects(titleBar);
+        });
+        if (!onScreen) return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Position = at;
+        Width = w2;
+        Height = h2;
+        _normalPos = at;
+        _normalSize = new Size(w2, h2);
+        if (w.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SavePlacement()
+    {
+        if (Demo.On) return;
+        bool normal = WindowState == WindowState.Normal;
+        var pos = normal ? Position : _normalPos ?? Position;
+        var size = normal ? ClientSize : _normalSize ?? ClientSize;
+        if (size.Width < 100 || size.Height < 100) return;
+        AppSettings.Window = new WindowPlace(pos.X, pos.Y, size.Width, size.Height, WindowState == WindowState.Maximized);
+        AppSettings.Save();
     }
 }

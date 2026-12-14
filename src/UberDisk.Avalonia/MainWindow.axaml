@@ -49,7 +49,7 @@
                    Foreground="{StaticResource TextDim}" FontWeight="SemiBold" />
         <Button x:Name="VersionButton" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="8,0,16,8" Padding="8,3"
                 Theme="{StaticResource CrumbButton}" FontSize="11" Foreground="{StaticResource TextFaint}"
-                ToolTip.Tip="Release notes">
+                ToolTip.Tip="Release notes" Click="Version_Click">
           <TextBlock x:Name="VersionText" />
         </Button>
         <TextBlock x:Name="RailStatus" DockPanel.Dock="Bottom" Margin="16,8,16,6" FontSize="11.5"
@@ -60,13 +60,14 @@
               <DataTemplate x:DataType="local:DriveCard">
                 <Border Classes="card" Classes.active="{Binding IsActive}" Classes.notready="{Binding !IsReady}"
                         Margin="0,0,0,9" Padding="12,10,12,11" CornerRadius="7" BorderThickness="1"
-                        Cursor="Hand" ToolTip.Tip="{Binding Tooltip}">
+                        Cursor="Hand" ToolTip.Tip="{Binding Tooltip}" PointerReleased="Card_PointerReleased">
                   <StackPanel>
                     <Grid>
                       <TextBlock FontSize="14"><Run Text="{Binding Letter}" FontWeight="Bold" /><Run Text=" " /><Run Text="{Binding Label}" /></TextBlock>
                       <Button x:Name="rescan" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,-4,-6,-4"
                               Theme="{StaticResource IconButton}" Width="26" Height="26" FontSize="16"
-                              Foreground="{StaticResource Accent}" Content="{x:Static local:Icons.Rescan}" ToolTip.Tip="Rescan (F5)">
+                              Foreground="{StaticResource Accent}" Content="{x:Static local:Icons.Rescan}" ToolTip.Tip="Rescan (F5)"
+                              Click="CardRescan_Click">
                         <Button.IsVisible>
                           <MultiBinding Converter="{x:Static BoolConverters.And}">
                             <Binding Path="IsActive" />
@@ -124,7 +125,7 @@
               <Border Background="{StaticResource BarTrack}" CornerRadius="2" />
               <Border x:Name="ProgressFill" Background="{StaticResource BarBlue}" CornerRadius="2" HorizontalAlignment="Left" Width="0" />
             </Grid>
-            <Button x:Name="RescanBtn" Theme="{StaticResource PrimaryButton}">
+            <Button x:Name="RescanBtn" Theme="{StaticResource PrimaryButton}" Click="Rescan_Click">
               <StackPanel Orientation="Horizontal">
                 <TextBlock x:Name="RescanIcon" FontFamily="{StaticResource IconFont}" Text="{x:Static local:Icons.Rescan}" FontSize="16"
                            VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -159,16 +160,16 @@
       <Grid x:Name="Footer" Grid.Row="2" Margin="18,0,18,10" VerticalAlignment="Center" ColumnDefinitions="*,Auto,Auto">
         <StackPanel x:Name="Toggles" Grid.Column="2" Orientation="Horizontal" Margin="14,0,0,0">
           <Button x:Name="ColorToggle" Margin="0,0,14,0" Theme="{StaticResource CrumbButton}" FontSize="11.5"
-                  Foreground="{StaticResource TextFaint}"
+                  Foreground="{StaticResource TextFaint}" Click="ColorToggle_Click"
                   ToolTip.Tip="Colour shows size: the biggest item in each folder gets the strongest colour. Click to switch between colour styles (ember, ocean, aurora, sunset)." />
           <Button x:Name="FreeToggle" Margin="0,0,14,0" Theme="{StaticResource CrumbButton}" FontSize="11.5"
-                  Foreground="{StaticResource TextFaint}"
+                  Foreground="{StaticResource TextFaint}" Click="FreeToggle_Click"
                   ToolTip.Tip="Click to show or hide free space. Shown: the drive view leaves the free part of the disk empty, so every slice is sized against the whole disk. Hidden: slices share the used space." />
           <Button x:Name="RingToggle" Margin="0,0,14,0" Theme="{StaticResource CrumbButton}" FontSize="11.5"
-                  Foreground="{StaticResource TextFaint}"
+                  Foreground="{StaticResource TextFaint}" Click="RingToggle_Click"
                   ToolTip.Tip="Click to switch ring thickness. Even: all rings equally thick. Thin: every ring covers the same area, so outer rings get thinner (like OverDisk)." />
           <Button x:Name="AnimToggle" Theme="{StaticResource CrumbButton}" FontSize="11.5"
-                  Foreground="{StaticResource TextFaint}"
+                  Foreground="{StaticResource TextFaint}" Click="AnimToggle_Click"
                   ToolTip.Tip="Click to try the next scan animation: sweep, spiral, bloom or quick. Shows on a scan or rescan of the whole drive." />
         </StackPanel>
         <TextBlock x:Name="ScanInfo" Grid.Column="1" Margin="16,0,0,0" FontSize="11.5" Foreground="{StaticResource TextFaint}"
@@ -190,7 +191,7 @@
           <TextBlock Text="Rescan" />
           <Border Theme="{StaticResource Key}"><TextBlock Text="F5" /></Border>
           <TextBlock Text="Switch drive" Margin="14,0,0,0" />
-          <Border Theme="{StaticResource Key}"><TextBlock Text="drive letter" /></Border>
+          <Border Theme="{StaticResource Key}"><TextBlock x:Name="DriveKeyHint" Text="drive letter" /></Border>
         </StackPanel>
       </Grid>
     </Grid>
