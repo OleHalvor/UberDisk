@@ -1,7 +1,8 @@
 # UberDisk
 
 A modern, trimmed-down take on OverDisk v0.11 (2005) for Windows 10/11 with SSDs. It does one thing:
-it shows a drive as a sunburst ("layered cake") so you can find what to delete.
+it shows a drive as a sunburst ("layered cake") so you can find what to delete. A [Linux preview](#linux-preview)
+runs from source.
 
 ![UberDisk showing a drive as a sunburst, hovering the biggest folder](docs/screenshots/drive.png)
 
@@ -37,6 +38,36 @@ dotnet test                                    :: core unit tests
 ```
 
 No admin rights are needed. Run as administrator only if you want the "Unscanned (system / no access)" slice to shrink.
+
+## Linux (preview)
+
+UberDisk also runs on Linux (tested on Ubuntu), from source. There is no download yet. Install the .NET 10 SDK with
+`sudo apt install dotnet-sdk-10.0` (Ubuntu 24.04 and newer) or with Microsoft's
+[dotnet-install script](https://learn.microsoft.com/dotnet/core/install/linux-scripted-manual), then run:
+
+```
+dotnet run --project src/UberDisk.Avalonia -c Release
+dotnet run --project src/UberDisk.Avalonia -c Release -- --demo    # made-up drives, nothing read from disk
+```
+
+What is different from Windows:
+
+- **Drives** are your real mounts: `/`, `/home`, `/boot/efi`, USB disks under `/media` or `/run/media`. Snaps, tmpfs
+  and bind mounts are hidden. A scan stays on one filesystem (like `du -x`), counts allocated blocks, and counts a
+  hard-linked file once. Folders you can't read without root go into "Unscanned". Press **1–9** to pick a drive card
+  (there are no drive letters); the other shortcuts are as on Windows.
+- **Delete** moves the item to the desktop Trash (for your home: `~/.local/share/Trash`; on other disks:
+  `<mount>/.Trash-<uid>`), so you can restore it from the Files app. It is refused on network shares and on removable
+  flash media (USB hard disks are fine), and for folders with a symbolic link or another mount inside. Nothing is ever
+  deleted permanently.
+- **Open in file manager** (Ctrl+E) asks your file manager to highlight the item (Files, Dolphin, Nemo, …); if that
+  doesn't work, it opens the folder.
+- **Settings** are kept in `~/.config/UberDisk/settings.ini`, the **crash log** in `~/.local/share/UberDisk/crash.log`.
+- **No auto-update.** Pull and run again; the version number at the bottom left opens the releases page.
+
+The Linux app is built with Avalonia and looks the same on Windows (the same `dotnet run` works there too). It will
+later replace the WPF app. It brings its own fonts, Inter and Fluent UI System Icons, both under open licences (see
+`src/UberDisk.Avalonia/Assets/Fonts`).
 
 ## How to use it
 
@@ -78,12 +109,16 @@ src/UberDisk.Core         no UI; unit-tested on any OS
   Viz/Palette.cs                     mockup A palette: hue per top-level folder, lighter with depth, files greyer
   Viz/Navigator.cs                   zoom path + back/forward history, kept as names so it survives rescans
   Updates/Updater.cs                 latest GitHub release, download + SHA-256 check, swap the running exe
-src/UberDisk.Render       SkiaSharp renderer, no UI framework (shared by the app and tools/Preview)
+  Scanning/LinuxDirectoryReader.cs   Linux reader: statx per entry, allocated blocks, stays on one filesystem
+  Platform/Linux/                    mounts as drives (mountinfo, sysfs), libc calls
+  Deleting/FreedesktopTrash.cs       move to the desktop Trash with rename(2), never deletes
+src/UberDisk.Render       SkiaSharp renderer, no UI framework (shared by both apps and tools/Preview)
   SunburstPainter.cs                 all drawing; TiledRaster.cs draws a frame on several cores
 src/UberDisk.App          WPF shell (layout B)
   SunburstView.cs                    mouse handling
   MainWindow.xaml(.cs)               drive rail, top bar, breadcrumb, hover card, context menu, keys
   MainWindow.Update.cs               update check at startup, the update note in the rail, install and restart
+src/UberDisk.Avalonia     Avalonia shell for Linux (and Windows), same layout; will replace the WPF shell
 tests/UberDisk.Core.Tests xUnit tests for scanner, layout, queue, palette
 tools/Preview             renders the chart to PNG headless (used to check the drawing without Windows)
 ```
@@ -102,7 +137,7 @@ SSDs get one and a half threads per physical core (4–16); HDDs get 2 threads, 
 
 - **Incremental rescan** (USN journal) and **MFT reading** for WizTree-class speed. Both need admin rights; planned
   as an optional fast path, with today's scanner as the fallback.
-- Hard links (WinSxS) are counted once per link, like Explorer does.
+- On Windows, hard links (WinSxS) are counted once per link, like Explorer does.
 
 ## Licence
 
