@@ -170,6 +170,40 @@ public class AfterDeleteTests
         Assert.Single(tree.FindChildDir("share")!.Children!.OfType<DirNode>(), d => d.Name == "Trash");
     }
 
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public async Task Delete_moves_the_file_to_the_Trash_and_the_chart_keeps_its_size_on_linux()
+    {
+        // A made-up drive holding its own data home, so the home Trash is inside the scanned tree.
+        using var t = new TempTree()
+            .File("big/movie.bin", 1024 * 1024)
+            .File("other/a.bin", 100 * 1024)
+            .Dir("home/.local/share");
+        var dataHome = Path.Combine(t.Root, "home", ".local", "share");
+        var trash = new FreedesktopTrash(dataHome, LibC.GetUid(), _ => t.Root,
+            p => LibC.TryStat(p, out var st, followLinks: p == dataHome) ? st.Dev : throw new IOException($"Cannot read '{p}'."));
+        var (co, s) = await Scanned(t.Root, new DriveMeta(t.Root, t.Root, "T", MediaKind.Ssd, 1L << 40, 1L << 40, true),
+            trash.TrashRootsUnder);
+        var tree = s.Tree!;
+        long before = tree.Size;
+
+        var (plan, block) = DeleteSafety.Plan(Navigate(tree, "big/movie.bin"), tree, false);
+        Assert.Equal(DeleteBlock.None, block);
+        var result = new Deleter(trash).Execute(plan!, plan!.Path, tree, false);
+        Assert.Equal(DeleteOutcome.Deleted, result.Outcome);
+        await co.AfterDeleteAsync(t.Root);
+
+        Assert.Same(tree, s.Tree);
+        Assert.Equal(0, Navigate(tree, "big").Size);
+        Assert.True(Navigate(tree, "home/.local/share/Trash").Size >= 1024 * 1024);
+        Assert.InRange(tree.Size, before - 64 * 1024, before + 64 * 1024);
+        Assert.False(File.Exists(Path.Combine(t.Root, "big", "movie.bin")));
+        Assert.Equal(1024 * 1024, new FileInfo(Path.Combine(dataHome, "Trash", "files", "movie.bin")).Length);
+        var info = File.ReadAllText(Path.Combine(dataHome, "Trash", "info", "movie.bin.trashinfo"));
+        Assert.StartsWith("[Trash Info]\nPath=/", info);
+        Assert.Contains("/big/movie.bin\n", info);
+    }
+
     [Fact]
     public void Duplicate_search_skips_the_recycle_bin()
     {
