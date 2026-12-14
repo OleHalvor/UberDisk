@@ -7,6 +7,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using UberDisk.Core.Drives;
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform;
 using UberDisk.Core.Viz;
 using UberDisk.Render;
 
@@ -16,7 +17,7 @@ public partial class MainWindow : Window
 {
     private readonly ScanCoordinator _scans = Demo.NewCoordinator();
     private readonly ObservableCollection<DriveCard> _cards = new();
-    private readonly Dictionary<string, Navigator> _nav = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Navigator> _nav = new(PathCompare.Comparer);
     private readonly DispatcherTimer _tick;
     private string? _active;
     private DirNode? _shownTree;
@@ -45,7 +46,7 @@ public partial class MainWindow : Window
     }
 
     private Navigator? Nav => _active != null && _nav.TryGetValue(_active, out var n) ? n : null;
-    private DriveSession? ActiveSession => _active != null ? _scans.Sessions.FirstOrDefault(s => s.Meta.Root == _active) : null;
+    private DriveSession? ActiveSession => _active != null ? _scans.Sessions.FirstOrDefault(s => string.Equals(s.Meta.Root, _active, PathCompare.Comparison)) : null;
 
     // ======================= Startup and drives =======================
 
@@ -57,7 +58,7 @@ public partial class MainWindow : Window
 
         // Open the system drive (or the first ready fixed drive), then queue the rest in the background.
         string sys = Demo.On ? "C:\\" : OperatingSystem.IsWindows() ? Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\" : "/";
-        var first = drives.FirstOrDefault(d => d.IsReady && string.Equals(d.Root, sys, StringComparison.OrdinalIgnoreCase))
+        var first = drives.FirstOrDefault(d => d.IsReady && string.Equals(d.Root, sys, PathCompare.Comparison))
                     ?? drives.FirstOrDefault(d => d.IsReady && d.AutoScan)
                     ?? drives.FirstOrDefault(d => d.IsReady);
         if (first != null) Activate(first.Root);
@@ -69,12 +70,12 @@ public partial class MainWindow : Window
 
     private void SyncCards()
     {
-        var roots = _scans.Sessions.Select(s => s.Meta.Root).OrderBy(r => r, StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var gone in _cards.Where(c => !roots.Contains(c.Root, StringComparer.OrdinalIgnoreCase)).ToList())
+        var roots = _scans.Sessions.Select(s => s.Meta.Root).OrderBy(r => r, PathCompare.Comparer).ToList();
+        foreach (var gone in _cards.Where(c => !roots.Contains(c.Root, PathCompare.Comparer)).ToList())
             _cards.Remove(gone);
         for (int i = 0; i < roots.Count; i++)
         {
-            int at = _cards.ToList().FindIndex(c => string.Equals(c.Root, roots[i], StringComparison.OrdinalIgnoreCase));
+            int at = _cards.ToList().FindIndex(c => string.Equals(c.Root, roots[i], PathCompare.Comparison));
             if (at < 0) _cards.Insert(i, new DriveCard(roots[i]));
             else if (at != i) _cards.Move(at, i);
         }
@@ -82,7 +83,7 @@ public partial class MainWindow : Window
 
     private void Activate(string root)
     {
-        var s = _scans.Sessions.FirstOrDefault(x => string.Equals(x.Meta.Root, root, StringComparison.OrdinalIgnoreCase));
+        var s = _scans.Sessions.FirstOrDefault(x => string.Equals(x.Meta.Root, root, PathCompare.Comparison));
         if (s == null || !s.Meta.IsReady) return;
         _active = s.Meta.Root;
         if (!_nav.ContainsKey(_active))
@@ -121,11 +122,11 @@ public partial class MainWindow : Window
         var now = DateTime.Now;
         foreach (var c in _cards)
         {
-            var s = _scans.Sessions.FirstOrDefault(x => x.Meta.Root == c.Root);
-            if (s != null) c.Update(s, c.Root == _active, now);
+            var s = _scans.Sessions.FirstOrDefault(x => string.Equals(x.Meta.Root, c.Root, PathCompare.Comparison));
+            if (s != null) c.Update(s, string.Equals(c.Root, _active, PathCompare.Comparison), now);
         }
         int queued = _scans.Sessions.Count(s => s.State == ScanState.Queued);
-        var bg = _scans.Sessions.FirstOrDefault(s => s.State == ScanState.Scanning && s.Meta.Root != _active);
+        var bg = _scans.Sessions.FirstOrDefault(s => s.State == ScanState.Scanning && !string.Equals(s.Meta.Root, _active, PathCompare.Comparison));
         RailStatus.Text = bg != null
             ? $"Scanning {bg.Meta.Letter} in the background{(queued > 0 ? $", {queued} more queued" : "")}."
             : queued > 0 ? $"{queued} drive{(queued == 1 ? "" : "s")} queued." : "";
