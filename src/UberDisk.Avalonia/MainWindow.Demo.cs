@@ -58,8 +58,18 @@ public partial class MainWindow
         await Settle(300);
         Save(dir, "zoom.png");
 
-        // 4. The games drive.
+        // 4. Duplicates view on the drive, hovering a copied video.
         HoverNode(null);
+        Nav!.Go(Array.Empty<string>());
+        SetDuplicateMode(true);
+        await Settle();
+        HoverNode("DJI_0042.MP4");
+        await Settle(300);
+        Save(dir, "duplicates.png");
+
+        // 5. The games drive.
+        HoverNode(null);
+        SetDuplicateMode(false);
         Activate("D:\\");
         await Settle();
         Save(dir, "games-drive.png");

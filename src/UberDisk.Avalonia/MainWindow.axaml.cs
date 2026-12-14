@@ -55,7 +55,7 @@ public partial class MainWindow : Window
         _driveRefresh = new DispatcherTimer(TimeSpan.FromSeconds(15), DispatcherPriority.Background, (_, _) => RefreshDrivesAsync());
 
         Opened += async (_, _) => await StartAsync();
-        Closing += (_, _) => SavePlacement();
+        Closing += (_, _) => { StopDuplicatesAndSave(); SavePlacement(); };
         PositionChanged += (_, e) => { if (WindowState == WindowState.Normal) _normalPos = e.Point; };
         SizeChanged += (_, _) => { if (WindowState == WindowState.Normal) _normalSize = ClientSize; };
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
@@ -140,6 +140,11 @@ public partial class MainWindow : Window
     {
         bool anyScanning = _scans.Sessions.Any(s => s.State == ScanState.Scanning);
         if (anyScanning || _wasScanning) UpdateAll();
+        else if (_dups.Values.Any(d => d.Running != null))
+        {
+            UpdateDuplicateUi(); // progress in the badge, panel and centre
+            UpdateView();
+        }
         else UpdateCards(); // keeps "scanned 2 min ago" current
         _wasScanning = anyScanning;
     }
@@ -147,6 +152,8 @@ public partial class MainWindow : Window
     private void UpdateAll()
     {
         UpdateCards();
+        EnsureDuplicates();
+        UpdateDuplicateUi();
         UpdateView();
     }
 
@@ -217,7 +224,7 @@ public partial class MainWindow : Window
         var meta = s.Meta;
         Chart.FreeFraction = AppSettings.ShowFree && meta.TotalBytes > 0 ? (double)meta.FreeBytes / meta.TotalBytes : 0;
         // Centre counts up from the live scan even while the previous result is drawn.
-        Chart.CenterText = CenterFor(s, liveCenter);
+        Chart.CenterText = DuplicateCenter(s, liveCenter) ?? CenterFor(s, liveCenter);
         if (treeChanged || center != Chart.CenterNode) Chart.Show(tree, center);
         // Always re-read the tree: when a scan finishes the tree object is the same, but its children are
         // re-sorted and final, and the unscanned-space slice is added.
@@ -351,10 +358,12 @@ public partial class MainWindow : Window
 
     private void OnHoverChanged(Segment? seg, Point p)
     {
+        Node? node = null;
         if (seg is { } s)
         {
-            HcName.Text = s.Node.Name;
-            HcSize.Text = Format.Bytes(s.Node.Size);
+            node = s.Node;
+            HcName.Text = node.Name;
+            HcSize.Text = Format.Bytes(node.Size);
         }
         else if (Chart.HoverFree && ActiveSession is { } fs)
         {
@@ -362,6 +371,9 @@ public partial class MainWindow : Window
             HcSize.Text = $"{Format.Bytes(fs.Meta.FreeBytes)} · {Format.Percent(fs.Meta.TotalBytes > 0 ? (double)fs.Meta.FreeBytes / fs.Meta.TotalBytes : 0)} of {fs.Meta.Letter}";
         }
         else { HideHoverCard(); return; }
+        var dupLine = node != null ? DuplicateHoverLine(node) : null;
+        HcDup.Text = dupLine ?? "";
+        HcDup.IsVisible = dupLine != null;
 
         HoverCard.IsVisible = true;
         HoverCard.Measure(Size.Infinity);
@@ -372,6 +384,9 @@ public partial class MainWindow : Window
         double x = p.X - w / 2;
         double y = p.Y + 24;
         if (y + h > hostH - 8) y = p.Y - h - 12;
+        // Duplicates view: keep the card off the dashed lines to the twins (put it on the other side of the cursor).
+        else if (node != null && Chart.TwinCentroid(node) is { } twins && twins.Y > p.Y && Math.Abs(twins.Y - p.Y) > Math.Abs(twins.X - p.X) * 0.5 && p.Y - h - 12 >= 8)
+            y = p.Y - h - 12;
         x = Math.Min(x, hostW - w - 8);
         Canvas.SetLeft(HoverCard, Math.Max(8, x));
         Canvas.SetTop(HoverCard, Math.Max(8, y));
@@ -478,6 +493,11 @@ public partial class MainWindow : Window
             try { await _scans.AfterDeleteAsync(s.Meta.Root); }
             catch (Exception) { /* the delete itself worked; a rescan puts the numbers right */ }
             finally { Cursor = null; }
+            // Groups may name the deleted file: stop any search for this drive and search again (fast, from the hash cache).
+            if (_dups.TryGetValue(s.Meta.Root, out var dupState)) dupState.Running?.Cancel();
+            _dups.Remove(s.Meta.Root);
+            Chart.SelectedGroup = null;
+            EnsureDuplicates();
             UpdateAll();
         }
         else

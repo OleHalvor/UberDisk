@@ -38,4 +38,7 @@ internal static class Icons
 
     /// <summary>ic_fluent_copy_20_regular (Segoe E8C8).</summary>
     public const string Copy = "\uF32B";
+
+    /// <summary>ic_fluent_caret_down_12_regular (the WPF app's text "▾", which Inter doesn't have).</summary>
+    public const string CaretDown = "\uF25F";
 }
