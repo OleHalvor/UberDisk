@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UberDisk.Core.Tests", "test
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UberDisk.Render", "src\UberDisk.Render\UberDisk.Render.csproj", "{33B8B18A-56EB-4E3F-9FF4-AA63BB5E013A}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UberDisk.Avalonia", "src\UberDisk.Avalonia\UberDisk.Avalonia.csproj", "{4A409E3D-B7DF-4B09-9AEE-188D9C137CAC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -31,6 +33,10 @@ Global
 		{33B8B18A-56EB-4E3F-9FF4-AA63BB5E013A}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{33B8B18A-56EB-4E3F-9FF4-AA63BB5E013A}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{33B8B18A-56EB-4E3F-9FF4-AA63BB5E013A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4A409E3D-B7DF-4B09-9AEE-188D9C137CAC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4A409E3D-B7DF-4B09-9AEE-188D9C137CAC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4A409E3D-B7DF-4B09-9AEE-188D9C137CAC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4A409E3D-B7DF-4B09-9AEE-188D9C137CAC}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -39,5 +45,6 @@ Global
 		{E7C161D0-D1BD-4FB6-8CA9-196376D08CEE} = {5468E69C-C4D6-4E8D-A069-691D036F9647}
 		{104BB9CD-D672-4A4E-89E0-70189008ADB7} = {D7A4BB0A-AB3F-4A25-BF1D-70A42D58FD27}
 		{33B8B18A-56EB-4E3F-9FF4-AA63BB5E013A} = {5468E69C-C4D6-4E8D-A069-691D036F9647}
+		{4A409E3D-B7DF-4B09-9AEE-188D9C137CAC} = {5468E69C-C4D6-4E8D-A069-691D036F9647}
 	EndGlobalSection
 EndGlobal

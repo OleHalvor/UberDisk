@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The cross-platform UberDisk app (Avalonia). Same assembly name as the WPF app. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>UberDisk</AssemblyName>
+    <RootNamespace>UberDisk.Avalonia</RootNamespace>
+    <ApplicationIcon>..\UberDisk.App\Assets\UberDisk.ico</ApplicationIcon>
+    <Version>0.4.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>UberDisk</Product>
+    <AssemblyTitle>UberDisk disk space viewer</AssemblyTitle>
+    <Description>Shows a drive as a sunburst so you can see what takes up the space.</Description>
+    <Company>OleHalvor</Company>
+    <Authors>OleHalvor</Authors>
+    <Copyright>Copyright (c) 2026 OleHalvor. MIT licence.</Copyright>
+    <RepositoryUrl>https://github.com/OleHalvor/UberDisk</RepositoryUrl>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UberDisk.Core\UberDisk.Core.csproj" />
+    <ProjectReference Include="..\UberDisk.Render\UberDisk.Render.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\Fonts\*.ttf" />
+    <AvaloniaResource Include="..\UberDisk.App\Assets\UberDisk.ico" Link="Assets\UberDisk.ico" />
+  </ItemGroup>
+
+</Project>

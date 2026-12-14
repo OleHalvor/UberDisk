@@ -1,0 +1,202 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="UberDisk.Avalonia.App"
+             RequestedThemeVariant="Dark">
+
+  <Application.Resources>
+    <ResourceDictionary>
+      <!-- Dark theme (the only theme). -->
+      <Color x:Key="BgColor">#16181D</Color>
+      <SolidColorBrush x:Key="Bg" Color="{StaticResource BgColor}" />
+      <SolidColorBrush x:Key="RailBg" Color="#1A1C21" />
+      <SolidColorBrush x:Key="CardBg" Color="#1F2127" />
+      <SolidColorBrush x:Key="CardHover" Color="#252830" />
+      <SolidColorBrush x:Key="CardBorder" Color="#2C2F37" />
+      <SolidColorBrush x:Key="Divider" Color="#262931" />
+      <SolidColorBrush x:Key="Accent" Color="#3B82F6" />
+      <SolidColorBrush x:Key="AccentButton" Color="#2F6FDE" />
+      <SolidColorBrush x:Key="AccentButtonHover" Color="#3D7DEB" />
+      <SolidColorBrush x:Key="Text" Color="#E8EAED" />
+      <SolidColorBrush x:Key="TextDim" Color="#9AA0A9" />
+      <SolidColorBrush x:Key="TextFaint" Color="#6B717B" />
+      <SolidColorBrush x:Key="BarTrack" Color="#33363E" />
+      <SolidColorBrush x:Key="BarBlue" Color="#4C8DF6" />
+      <SolidColorBrush x:Key="BarOrange" Color="#F28C28" />
+      <SolidColorBrush x:Key="BarRed" Color="#E5484D" />
+      <SolidColorBrush x:Key="ChipBg" Color="#2A2D35" />
+      <SolidColorBrush x:Key="PopupBg" Color="#22252B" />
+      <SolidColorBrush x:Key="PopupBorder" Color="#3A3E47" />
+      <SolidColorBrush x:Key="MenuHover" Color="#30343D" />
+
+      <!-- Bundled, so the app looks the same on every OS (see Assets/Fonts for the licences). -->
+      <FontFamily x:Key="UiFont">avares://UberDisk/Assets/Fonts#Inter</FontFamily>
+      <FontFamily x:Key="IconFont">avares://UberDisk/Assets/Fonts#FluentSystemIcons-Regular</FontFamily>
+
+      <!--
+        Icon sizes are about 1.25 times the WPF app's: a Fluent System Icons glyph fills about 75 % of its em,
+        a Segoe Fluent Icons glyph nearly all of it.
+      -->
+
+      <!-- Small borderless icon button (nav arrows). -->
+      <ControlTheme x:Key="IconButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource Text}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="b" Background="{TemplateBinding Background}" CornerRadius="6">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{StaticResource ChipBg}" />
+        </Style>
+        <Style Selector="^:disabled">
+          <Setter Property="Foreground" Value="#4A4F58" />
+          <Setter Property="Cursor" Value="Arrow" />
+        </Style>
+      </ControlTheme>
+
+      <!-- Bordered button (Duplicates). -->
+      <ControlTheme x:Key="OutlineButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource Text}" />
+        <Setter Property="BorderBrush" Value="{StaticResource CardBorder}" />
+        <Setter Property="Background" Value="{StaticResource CardBg}" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{StaticResource CardHover}" />
+        </Style>
+      </ControlTheme>
+
+      <!-- Breadcrumb part. Tag="current" marks the shown folder. -->
+      <ControlTheme x:Key="CrumbButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource Text}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FontSize" Value="13.5" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="b" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{StaticResource ChipBg}" />
+        </Style>
+        <Style Selector="^[Tag=current]">
+          <Setter Property="Background" Value="{StaticResource ChipBg}" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+      </ControlTheme>
+
+      <!-- Blue primary button (Rescan). Tag="stop" turns it grey (Stop). -->
+      <ControlTheme x:Key="PrimaryButton" TargetType="Button">
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Background" Value="{StaticResource AccentButton}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="FontSize" Value="13.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="14,0" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="b" Background="{TemplateBinding Background}" CornerRadius="6"
+                    BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                VerticalAlignment="Center" HorizontalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{StaticResource AccentButtonHover}" />
+        </Style>
+        <Style Selector="^[Tag=stop]">
+          <Setter Property="Background" Value="{StaticResource ChipBg}" />
+          <Setter Property="BorderBrush" Value="{StaticResource PopupBorder}" />
+        </Style>
+        <Style Selector="^:disabled /template/ Border#b">
+          <Setter Property="Opacity" Value="0.4" />
+        </Style>
+      </ControlTheme>
+
+      <!-- Keyboard key in the footer hints. -->
+      <ControlTheme x:Key="Key" TargetType="Border">
+        <Setter Property="BorderBrush" Value="#454953" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="Margin" Value="4,0" />
+        <Setter Property="Background" Value="#20232A" />
+      </ControlTheme>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <!-- Dark context menu. -->
+    <Style Selector="ContextMenu">
+      <Setter Property="Foreground" Value="{StaticResource Text}" />
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Background" Value="{StaticResource PopupBg}" />
+      <Setter Property="BorderBrush" Value="{StaticResource PopupBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="MinWidth" Value="240" />
+    </Style>
+    <Style Selector="ContextMenu MenuItem">
+      <Setter Property="Foreground" Value="{StaticResource Text}" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="CornerRadius" Value="5" />
+    </Style>
+    <Style Selector="ContextMenu MenuItem:pointerover /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{StaticResource MenuHover}" />
+    </Style>
+    <Style Selector="ContextMenu MenuItem /template/ TextBlock#PART_InputGestureText">
+      <Setter Property="Foreground" Value="{StaticResource TextFaint}" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="ContextMenu Separator">
+      <Setter Property="Background" Value="{StaticResource PopupBorder}" />
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Margin" Value="4,4" />
+    </Style>
+
+    <!-- Thin dark scroll bars. -->
+    <Style Selector="ScrollBar /template/ Thumb">
+      <Setter Property="Background" Value="#3A3E47" />
+    </Style>
+
+    <Style Selector="ToolTip">
+      <Setter Property="Foreground" Value="{StaticResource Text}" />
+      <Setter Property="Background" Value="{StaticResource PopupBg}" />
+      <Setter Property="BorderBrush" Value="{StaticResource PopupBorder}" />
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+    </Style>
+  </Application.Styles>
+</Application>
