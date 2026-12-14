@@ -57,8 +57,7 @@ internal static class Shell
                      "call", "--session", "--dest", "org.freedesktop.FileManager1",
                      "--object-path", "/org/freedesktop/FileManager1",
                      "--method", "org.freedesktop.FileManager1.ShowItems",
-                     // A quote would end the GVariant string; %27 is the same character in a URI.
-                     $"['{new Uri(path).AbsoluteUri.Replace("'", "%27")}']", "",
+                     $"['{FileUri(path)}']", "",
                  })
             psi.ArgumentList.Add(a);
 
@@ -84,6 +83,13 @@ internal static class Shell
             }
         });
     }
+
+    /// <summary>
+    /// The file:// URI of an absolute Unix path, every segment percent-escaped (a literal <c>%41</c> stays a
+    /// name, and <c>'</c> becomes <c>%27</c> so it can't end a GVariant string). "/" gives "file:///".
+    /// </summary>
+    internal static string FileUri(string absolutePath) =>
+        "file://" + string.Join("/", absolutePath.Split('/').Select(Uri.EscapeDataString));
 
     private static void XdgOpen(string folder)
     {
