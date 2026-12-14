@@ -736,4 +736,46 @@ public class DeleteTests
         Assert.True(File.Exists(Path.Combine(data, "Trash", "info", "photos.trashinfo")));
         Assert.DoesNotContain(photos, root.Children!);
     }
+
+    private static IReadOnlyList<MountEntry> Mounts(params string[] mountPoints) =>
+        MountInfo.Parse(string.Join("\n", mountPoints.Select((m, i) =>
+            $"{30 + i} 1 8:{i} / {m} rw,relatime shared:{i} - ext4 /dev/sda{i} rw")));
+
+    [LinuxFact]
+    public void A_folder_with_a_mount_inside_is_refused_even_on_the_same_device()
+    {
+        using var t = Sample();
+        var photos = Path.Combine(t.Root, "photos");
+
+        var inside = DeleteSafety.CheckDisk(photos, true, () => Mounts("/", photos + "/sub"));
+        var sibling = DeleteSafety.CheckDisk(photos, true, () => Mounts("/", photos + "y"));
+        var itself = DeleteSafety.CheckDisk(photos, true, () => Mounts("/", photos));
+
+        Assert.Equal(DeleteBlock.ContainsLink, inside.block);
+        Assert.Null(inside.identity);
+        Assert.Equal(DeleteBlock.None, sibling.block);
+        Assert.Equal(DeleteBlock.None, itself.block);
+    }
+
+    [LinuxFact]
+    public void A_folder_is_refused_when_the_mount_table_cant_be_read()
+    {
+        using var t = Sample();
+        var photos = Path.Combine(t.Root, "photos");
+
+        var (block, id) = DeleteSafety.CheckDisk(photos, true, () => throw new IOException("no mountinfo"));
+
+        Assert.Equal(DeleteBlock.Unreadable, block);
+        Assert.Null(id);
+    }
+
+    [Fact]
+    public void Linux_identity_needs_a_birth_time()
+    {
+        var known = new FileStat(Dev: 64513, Ino: 42, Nlink: 1, Blocks: 8, Kind: FileKind.File, Size: 10, BirthTicks: 639328463389083017, Uid: 1000);
+
+        Assert.Null(DeleteSafety.LinuxIdentity(known with { BirthTicks = 0 }, isDirectory: false));
+        Assert.Equal("f:64513:42:639328463389083017", DeleteSafety.LinuxIdentity(known, isDirectory: false));
+        Assert.Equal("d:64513:42:639328463389083017", DeleteSafety.LinuxIdentity(known with { Kind = FileKind.Directory }, isDirectory: true));
+    }
 }

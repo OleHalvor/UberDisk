@@ -93,7 +93,8 @@ public static class MountInfo
     /// <summary>True for file systems that live on another machine.</summary>
     public static bool IsNetwork(string fsType) => NetworkFs.Contains(fsType);
 
-    private static bool IsUnder(string path, string dir) =>
+    /// <summary>True when <paramref name="path"/> is <paramref name="dir"/> or inside it (whole path parts only).</summary>
+    internal static bool IsUnder(string path, string dir) =>
         dir == "/"
             ? path.StartsWith('/')
             : path.StartsWith(dir, StringComparison.Ordinal)

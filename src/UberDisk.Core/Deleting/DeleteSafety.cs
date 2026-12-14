@@ -209,9 +209,13 @@ public static class DeleteSafety
 
     /// <summary>
     /// Looks at the item on disk, changing nothing: it must exist, be the expected kind, not be a link, and (for a
-    /// folder) hold no links anywhere inside. Returns an identity that changes if the item is replaced.
+    /// folder) hold no links (on Linux, no mount points) anywhere inside. Returns an identity that changes if the item
+    /// is replaced.
     /// </summary>
-    public static (DeleteBlock block, string? identity) CheckDisk(string path, bool isDirectory)
+    public static (DeleteBlock block, string? identity) CheckDisk(string path, bool isDirectory) =>
+        CheckDisk(path, isDirectory, MountInfo.Read);
+
+    internal static (DeleteBlock block, string? identity) CheckDisk(string path, bool isDirectory, Func<IReadOnlyList<MountEntry>> readMounts)
     {
         FileSystemInfo info = isDirectory ? new DirectoryInfo(path) : new FileInfo(path);
         try
@@ -226,6 +230,12 @@ public static class DeleteSafety
             if (IsLink(info)) return (DeleteBlock.Link, null);
             if (isDirectory)
             {
+                if (OperatingSystem.IsLinux())
+                {
+                    var mounts = readMounts();
+                    if (mounts.Count == 0) return (DeleteBlock.Unreadable, null);
+                    if (HasMountInside(TrimSep(info.FullName), mounts)) return (DeleteBlock.ContainsLink, null);
+                }
                 var inner = CheckContents((DirectoryInfo)info);
                 if (inner != DeleteBlock.None) return (inner, null);
             }
@@ -236,6 +246,13 @@ public static class DeleteSafety
         catch (UnauthorizedAccessException) { return (DeleteBlock.Unreadable, null); }
         catch (IOException) { return (DeleteBlock.Unreadable, null); }
     }
+
+    /// <summary>
+    /// A mount point strictly inside the folder, whatever its device: a bind mount of the same file system has the
+    /// folder's device number, so the walk's device check misses it. The folder itself being a mount point is not this.
+    /// </summary>
+    private static bool HasMountInside(string folder, IReadOnlyList<MountEntry> mounts) =>
+        mounts.Any(m => m.MountPoint != folder && MountInfo.IsUnder(m.MountPoint, folder));
 
     private static bool IsLink(FileSystemInfo info) =>
         info.LinkTarget != null || (info.Attributes.HasFlag(FileAttributes.ReparsePoint) && IsNameSurrogate(info.FullName));
@@ -284,20 +301,24 @@ public static class DeleteSafety
 
     /// <summary>
     /// What identifies this exact item: on Windows the volume serial and file index (stable across renames, new
-    /// for a re-created item); on Linux, kind, device, inode and birth time (null when it can't be stat'ed); elsewhere,
-    /// kind, creation and last-write times and length. Null on Windows when the file ID can't be read: then the
+    /// for a re-created item); on Linux, kind, device, inode and birth time (null when it can't be stat'ed or
+    /// has no birth time); elsewhere, kind, creation and last-write times and length. Null on Windows when the file ID can't be read: then the
     /// delete is refused rather than relying on times and size.
     /// </summary>
     public static string? Identity(FileSystemInfo info)
     {
         string kind = info is DirectoryInfo ? "d" : "f";
         if (OperatingSystem.IsLinux())
-            return LibC.TryStat(info.FullName, out var st) ? $"{kind}:{st.Dev}:{st.Ino}:{st.BirthTicks}" : null;
+            return LibC.TryStat(info.FullName, out var st) ? LinuxIdentity(st, info is DirectoryInfo) : null;
         if (!OperatingSystem.IsWindows())
             return $"{kind}:{info.CreationTimeUtc.Ticks}:{info.LastWriteTimeUtc.Ticks}:{(info is FileInfo f ? f.Length : 0)}";
         var id = WindowsFileId(info.FullName);
         return id == null ? null : $"{kind}:{id}";
     }
+
+    /// <summary>Kind, device, inode and birth time; null without a birth time, since ext4 hands a freed inode out again.</summary>
+    internal static string? LinuxIdentity(FileStat st, bool isDirectory) =>
+        st.BirthTicks == 0 ? null : $"{(isDirectory ? "d" : "f")}:{st.Dev}:{st.Ino}:{st.BirthTicks}";
 
     /// <summary>
     /// The last check, run right before the Recycle Bin call: the confirmed path is the plan's path, the node is
