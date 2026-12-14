@@ -14,26 +14,80 @@ public static partial class LinuxDrives
         IReadOnlyList<MountEntry> mounts;
         try { mounts = MountInfo.Real(MountInfo.Read()); }
         catch (Exception) { return []; }
+        return List(mounts, SizeReader.Default);
+    }
 
+    internal static IReadOnlyList<DriveMeta> List(IReadOnlyList<MountEntry> mounts, SizeReader sizes)
+    {
         var list = new List<DriveMeta>();
         foreach (var m in mounts)
         {
-            try { list.Add(From(m)); }
+            try { list.Add(From(m, sizes)); }
             catch (Exception) { /* unmounted while listing */ }
         }
         return list;
     }
 
-    private static DriveMeta From(MountEntry m)
+    /// <summary>Fresh used/free space for a known mount, keeping its detected type.</summary>
+    public static DriveMeta Refresh(DriveMeta m) => Refresh(m, SizeReader.Default);
+
+    internal static DriveMeta Refresh(DriveMeta m, SizeReader sizes)
     {
-        var d = new DriveInfo(m.MountPoint);
-        bool ready = d.IsReady;
-        long total = 0, free = 0;
-        if (ready)
+        var size = sizes.Read(m.Root, m.Kind == MediaKind.Network);
+        return size is var (total, free)
+            ? m with { TotalBytes = total, FreeBytes = free, IsReady = true }
+            : m with { IsReady = false };
+    }
+
+    private static DriveMeta From(MountEntry m, SizeReader sizes)
+    {
+        var size = sizes.Read(m.MountPoint, MountInfo.IsNetwork(m.FsType));
+        var (total, free) = size ?? (0, 0);
+        return new DriveMeta(m.MountPoint, m.MountPoint, LabelOf(m), KindOf(m), total, free, size is not null);
+    }
+
+    /// <summary>
+    /// Reads a mount's size. A network share that doesn't answer (a hung NFS server) would block the caller for
+    /// minutes, so a share is read on its own thread and given up on after a timeout: then it counts as not ready,
+    /// and the stuck thread is left behind. While that read is still stuck, later reads of the share wait on it
+    /// instead of starting another. Local mounts are read directly.
+    /// </summary>
+    internal sealed class SizeReader(Func<string, (long Total, long Free)?> read, TimeSpan timeout)
+    {
+        public static SizeReader Default { get; } = new(ReadDriveInfo, TimeSpan.FromSeconds(2));
+
+        private readonly Dictionary<string, Task<(long Total, long Free)?>> _pending = new(StringComparer.Ordinal);
+
+        /// <summary>Total and free bytes, or null when the mount isn't ready (or didn't answer in time).</summary>
+        public (long Total, long Free)? Read(string mountPoint, bool network)
         {
-            try { total = d.TotalSize; free = d.TotalFreeSpace; } catch { ready = false; }
+            if (!network) return read(mountPoint);
+            Task<(long Total, long Free)?> task;
+            lock (_pending)
+            {
+                if (!_pending.TryGetValue(mountPoint, out task!))
+                    _pending[mountPoint] = task = Task.Factory.StartNew(() => read(mountPoint), CancellationToken.None,
+                        TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            }
+            try
+            {
+                if (!task.Wait(timeout)) return null;
+            }
+            catch (AggregateException) { /* the read failed: not ready */ }
+            lock (_pending)
+            {
+                if (_pending.TryGetValue(mountPoint, out var t) && t == task) _pending.Remove(mountPoint);
+            }
+            return task.IsCompletedSuccessfully ? task.Result : null;
         }
-        return new DriveMeta(m.MountPoint, m.MountPoint, LabelOf(m), KindOf(m), total, free, ready);
+
+        private static (long Total, long Free)? ReadDriveInfo(string mountPoint)
+        {
+            var d = new DriveInfo(mountPoint);
+            if (!d.IsReady) return null;
+            try { return (d.TotalSize, d.TotalFreeSpace); }
+            catch (Exception) { return null; }
+        }
     }
 
     /// <summary>

@@ -60,6 +60,7 @@ public sealed record DriveMeta(
     /// <summary>Fresh used/free space for a known drive, keeping its detected type (no hardware probe).</summary>
     public static DriveMeta Refresh(DriveMeta m)
     {
+        if (OperatingSystem.IsLinux()) return LinuxDrives.Refresh(m);
         var d = new DriveInfo(m.Root);
         if (!d.IsReady) return m with { IsReady = false };
         return m with { TotalBytes = d.TotalSize, FreeBytes = d.TotalFreeSpace, IsReady = true };

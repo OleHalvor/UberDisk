@@ -170,6 +170,44 @@ public class LinuxDrivesTests
     }
 
     [LinuxFact]
+    public void A_hung_network_share_does_not_hold_up_the_drive_list()
+    {
+        using var gate = new ManualResetEventSlim();
+        int calls = 0;
+        var sizes = new LinuxDrives.SizeReader(p =>
+        {
+            if (p != "/mnt/nas") return (100, 40);
+            Interlocked.Increment(ref calls);
+            gate.Wait(TimeSpan.FromSeconds(5));
+            return (900, 300);
+        }, TimeSpan.FromMilliseconds(200));
+        var mounts = MountInfo.Real(Mounts);
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var first = LinuxDrives.List(mounts, sizes);
+            var second = LinuxDrives.List(mounts, sizes);
+            sw.Stop();
+
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed}");
+            foreach (var list in new[] { first, second })
+            {
+                Assert.Equal(mounts.Count, list.Count);
+                Assert.Equal((false, 0L, 0L), list.Where(d => d.Root == "/mnt/nas").Select(d => (d.IsReady, d.TotalBytes, d.FreeBytes)).Single());
+                Assert.Equal((true, 100L, 40L), list.Where(d => d.Root == "/").Select(d => (d.IsReady, d.TotalBytes, d.FreeBytes)).Single());
+            }
+            Assert.Equal(1, calls); // the second list waits on the read already running instead of starting another
+        }
+        finally { gate.Set(); }
+
+        var nas = LinuxDrives.List(mounts, sizes).Single(d => d.Root == "/mnt/nas");
+        Assert.Equal((true, 900L, 300L), (nas.IsReady, nas.TotalBytes, nas.FreeBytes));
+        Assert.Equal(1, calls);
+        Assert.True(LinuxDrives.Refresh(nas with { IsReady = false }, sizes).IsReady);
+        Assert.Equal(2, calls);
+    }
+
+    [LinuxFact]
     public void LabelOf_uses_by_label_links_then_falls_back_to_the_folder_name()
     {
         using var dev = new TempTree().File("sdb1", 0).Dir("disk/by-label");
