@@ -91,6 +91,54 @@ public class LibCTests
     }
 
     [LinuxFact]
+    public void Rename_onto_existing_file_throws_and_keeps_both()
+    {
+        using var t = new TempTree();
+        string a = Path.Combine(t.Root, "a"), b = Path.Combine(t.Root, "b");
+        File.WriteAllText(a, "source");
+        File.WriteAllText(b, "existing");
+        var ex = Assert.Throws<IOException>(() => LibC.Rename(a, b));
+        Assert.Contains("already exists", ex.Message);
+        Assert.Contains(a, ex.Message);
+        Assert.Contains(b, ex.Message);
+        Assert.Equal("source", File.ReadAllText(a));
+        Assert.Equal("existing", File.ReadAllText(b));
+    }
+
+    [LinuxFact]
+    public void Rename_onto_existing_empty_directory_throws_and_keeps_both()
+    {
+        using var t = new TempTree().Dir("a").Dir("b");
+        string a = Path.Combine(t.Root, "a"), b = Path.Combine(t.Root, "b");
+        File.WriteAllText(Path.Combine(a, "inside"), "x");
+        var ex = Assert.Throws<IOException>(() => LibC.Rename(a, b));
+        Assert.Contains("already exists", ex.Message);
+        Assert.Equal("x", File.ReadAllText(Path.Combine(a, "inside")));
+        Assert.True(Directory.Exists(b));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(b));
+    }
+
+    [LinuxFact]
+    public void Rename_across_file_systems_says_another_drive()
+    {
+        const string shm = "/dev/shm";
+        using var t = new TempTree().File("a", 10);
+        var a = Path.Combine(t.Root, "a");
+        if (!LibC.TryStat(shm, out var shmSt) || !LibC.TryStat(t.Root, out var tmpSt) || shmSt.Dev == tmpSt.Dev) return;
+        var to = Path.Combine(shm, "uberdisk-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var ex = Assert.Throws<IOException>(() => LibC.Rename(a, to));
+            Assert.Contains("is on another drive", ex.Message);
+            Assert.True(File.Exists(a));
+        }
+        finally
+        {
+            File.Delete(to);
+        }
+    }
+
+    [LinuxFact]
     public void TryStat_missing()
     {
         using var t = new TempTree();

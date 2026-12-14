@@ -23,7 +23,8 @@ public static partial class LibC
     private const uint STATX_BASIC_STATS = 0x7ff;
     private const uint STATX_BTIME = 0x800;
     private const int S_IFMT = 0xf000, S_IFREG = 0x8000, S_IFDIR = 0x4000, S_IFLNK = 0xa000;
-    private const int EXDEV = 18;
+    private const uint RENAME_NOREPLACE = 1;
+    private const int EEXIST = 17, EXDEV = 18, EINVAL = 22, ENOSYS = 38;
 
     /// <summary><c>struct statx</c> from linux/stat.h; the layout is the same on every architecture.</summary>
     [StructLayout(LayoutKind.Explicit, Size = 256)]
@@ -44,8 +45,8 @@ public static partial class LibC
     [LibraryImport("libc", EntryPoint = "statx", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static unsafe partial int Statx(int dirfd, string path, int flags, uint mask, StatxBuf* buf);
 
-    [LibraryImport("libc", EntryPoint = "rename", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int RenameNative(string from, string to);
+    [LibraryImport("libc", EntryPoint = "renameat2", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int RenameAt2(int olddirfd, string from, int newdirfd, string to, uint flags);
 
     [LibraryImport("libc", EntryPoint = "link", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int LinkNative(string existing, string newPath);
@@ -81,16 +82,22 @@ public static partial class LibC
         ((major & 0xfffff000) << 32) | ((major & 0xfff) << 8) | ((minor & 0xffffff00) << 12) | (minor & 0xff);
 
     /// <summary>
-    /// <c>rename(2)</c>: moves within one file system and never copies. Throws <see cref="IOException"/> on failure;
-    /// across file systems the message says the source "is on another drive".
+    /// <c>renameat2(2)</c> with <c>RENAME_NOREPLACE</c>: moves within one file system, never copies and never
+    /// replaces anything at <paramref name="to"/>. Throws <see cref="IOException"/> on failure: when
+    /// <paramref name="to"/> already exists, when the source "is on another drive", and when the file system or
+    /// kernel can't guarantee no-replace (there is no fallback to plain <c>rename(2)</c>).
     /// </summary>
     public static void Rename(string from, string to)
     {
-        if (RenameNative(from, to) == 0) return;
+        if (RenameAt2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) == 0) return;
         int errno = Marshal.GetLastPInvokeError();
-        if (errno == EXDEV)
-            throw new IOException($"Cannot move '{from}' to '{to}': it is on another drive.");
-        throw new IOException($"Cannot move '{from}' to '{to}': {Marshal.GetPInvokeErrorMessage(errno)}");
+        throw new IOException(errno switch
+        {
+            EEXIST => $"Cannot move '{from}' to '{to}': the destination already exists.",
+            EXDEV => $"Cannot move '{from}' to '{to}': it is on another drive.",
+            EINVAL or ENOSYS => $"Cannot move '{from}' to '{to}': this file system can't move without risking replacing the destination.",
+            _ => $"Cannot move '{from}' to '{to}': {Marshal.GetPInvokeErrorMessage(errno)}",
+        });
     }
 
     /// <summary><c>link(2)</c>: makes <paramref name="newPath"/> a hard link to <paramref name="existing"/>.</summary>
