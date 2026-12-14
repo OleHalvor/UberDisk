@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform.Linux;
 
 namespace UberDisk.Core.Deleting;
 
@@ -62,7 +63,10 @@ public static class DeleteSafety
 {
     public const int MaxPath = 259;
 
-    public static string Explain(DeleteBlock b) => b switch
+    /// <summary>The longest path <see cref="CheckPath"/> accepts: 4096 on Linux (PATH_MAX), <see cref="MaxPath"/> elsewhere.</summary>
+    public static int MaxPathLength => OperatingSystem.IsLinux() ? 4096 : MaxPath;
+
+    public static string Explain(DeleteBlock b) => OperatingSystem.IsLinux() ? ExplainLinux(b) : b switch
     {
         DeleteBlock.None => "",
         DeleteBlock.DriveRoot => "A whole drive can't be deleted.",
@@ -83,6 +87,28 @@ public static class DeleteSafety
         _ => b.ToString(),
     };
 
+    /// <summary>The Linux wording of <see cref="Explain"/>: the Trash and the file manager.</summary>
+    private static string ExplainLinux(DeleteBlock b) => b switch
+    {
+        DeleteBlock.None => "",
+        DeleteBlock.DriveRoot => "A whole drive can't be deleted.",
+        DeleteBlock.Synthetic => "This segment isn't a real file or folder.",
+        DeleteBlock.Bundle => "This segment groups many small files. Open the folder in the file manager to delete them.",
+        DeleteBlock.NotInTree => "The chart changed (it was rescanned). Nothing was deleted; try again.",
+        DeleteBlock.ScanRunning => "A scan is running on this drive. Wait for it to finish.",
+        DeleteBlock.UnsafePath => "The path has characters or parts that could be read as a different item. Delete it in the file manager.",
+        DeleteBlock.PathTooLong => "The path is longer than 4096 characters. Delete it in the file manager.",
+        DeleteBlock.Missing => "It's no longer there. Nothing was deleted.",
+        DeleteBlock.KindChanged => "A file became a folder or the other way round since the scan. Nothing was deleted; rescan first.",
+        DeleteBlock.Replaced => "It was replaced by another item since you confirmed. Nothing was deleted.",
+        DeleteBlock.Link => "It's a symbolic link. Delete it in the file manager.",
+        DeleteBlock.ContainsLink => "The folder has a symbolic link or another mounted drive inside. Delete it in the file manager.",
+        DeleteBlock.Unreadable => "Part of the folder couldn't be read, so UberDisk can't check everything inside. Nothing was deleted.",
+        DeleteBlock.NotConfirmed => "The path doesn't match the one you confirmed. Nothing was deleted.",
+        DeleteBlock.NoRecycleBin => "This is a network or removable drive, where the Trash may not work. Delete it in the file manager.",
+        _ => b.ToString(),
+    };
+
     /// <summary>Checks that only need the tree. Cheap: used to decide whether the menu offers Delete at all.</summary>
     public static DeleteBlock CheckTree(Node node, DirNode? tree, bool scanRunning)
     {
@@ -100,10 +126,12 @@ public static class DeleteSafety
 
     /// <summary>
     /// On Windows only fixed local drives are allowed: network shares and removable drives often have no Recycle
-    /// Bin, and the shell may then delete for good. Elsewhere (tests) always true.
+    /// Bin, and the shell may then delete for good. On Linux, <see cref="LinuxDrives.CanTrash(string)"/> (no network
+    /// or removable drives). Elsewhere (tests) always true.
     /// </summary>
     public static bool HasRecycleBin(string anyPathOnDrive)
     {
+        if (OperatingSystem.IsLinux()) return LinuxDrives.CanTrash(anyPathOnDrive);
         if (!OperatingSystem.IsWindows()) return true;
         try
         {
@@ -132,7 +160,7 @@ public static class DeleteSafety
     /// </summary>
     public static DeleteBlock CheckPath(string path, string root)
     {
-        if (string.IsNullOrEmpty(path) || path.Length > MaxPath) return path.Length > MaxPath ? DeleteBlock.PathTooLong : DeleteBlock.UnsafePath;
+        if (string.IsNullOrEmpty(path) || path.Length > MaxPathLength) return path.Length > MaxPathLength ? DeleteBlock.PathTooLong : DeleteBlock.UnsafePath;
         if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal)) return DeleteBlock.UnsafePath;
         if (!System.IO.Path.IsPathFullyQualified(path)) return DeleteBlock.UnsafePath;
         if (path.IndexOfAny(new[] { '*', '?', '"', '<', '>', '|', '\0' }) >= 0) return DeleteBlock.UnsafePath;
@@ -212,7 +240,10 @@ public static class DeleteSafety
     private static bool IsLink(FileSystemInfo info) =>
         info.LinkTarget != null || (info.Attributes.HasFlag(FileAttributes.ReparsePoint) && IsNameSurrogate(info.FullName));
 
-    /// <summary>Walks the folder without following links. Any link inside, or any part that can't be read, blocks.</summary>
+    /// <summary>
+    /// Walks the folder without following links. Any link inside, or any part that can't be read, blocks. On Linux a
+    /// mount point inside (an entry on another device than its folder) blocks like a link.
+    /// </summary>
     private static DeleteBlock CheckContents(DirectoryInfo dir)
     {
         var opts = new EnumerationOptions
@@ -231,9 +262,20 @@ public static class DeleteSafety
             try { entries = d.EnumerateFileSystemInfos("*", opts).ToList(); }
             catch (UnauthorizedAccessException) { return DeleteBlock.Unreadable; }
             catch (IOException) { return DeleteBlock.Unreadable; }
+            ulong folderDev = 0;
+            if (OperatingSystem.IsLinux())
+            {
+                if (!LibC.TryStat(d.FullName, out var ds)) return DeleteBlock.Unreadable;
+                folderDev = ds.Dev;
+            }
             foreach (var e in entries)
             {
                 if (IsLink(e)) return DeleteBlock.ContainsLink;
+                if (OperatingSystem.IsLinux())
+                {
+                    if (!LibC.TryStat(e.FullName, out var es)) return DeleteBlock.Unreadable;
+                    if (es.Dev != folderDev) return DeleteBlock.ContainsLink;
+                }
                 if (e is DirectoryInfo sub) stack.Push(sub);
             }
         }
@@ -242,12 +284,15 @@ public static class DeleteSafety
 
     /// <summary>
     /// What identifies this exact item: on Windows the volume serial and file index (stable across renames, new
-    /// for a re-created item); elsewhere, kind, creation and last-write times and length. Null on Windows when the
-    /// file ID can't be read: then the delete is refused rather than relying on times and size.
+    /// for a re-created item); on Linux, kind, device, inode and birth time (null when it can't be stat'ed); elsewhere,
+    /// kind, creation and last-write times and length. Null on Windows when the file ID can't be read: then the
+    /// delete is refused rather than relying on times and size.
     /// </summary>
     public static string? Identity(FileSystemInfo info)
     {
         string kind = info is DirectoryInfo ? "d" : "f";
+        if (OperatingSystem.IsLinux())
+            return LibC.TryStat(info.FullName, out var st) ? $"{kind}:{st.Dev}:{st.Ino}:{st.BirthTicks}" : null;
         if (!OperatingSystem.IsWindows())
             return $"{kind}:{info.CreationTimeUtc.Ticks}:{info.LastWriteTimeUtc.Ticks}:{(info is FileInfo f ? f.Length : 0)}";
         var id = WindowsFileId(info.FullName);

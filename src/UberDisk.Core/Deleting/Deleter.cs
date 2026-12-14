@@ -16,6 +16,7 @@ public sealed record DeleteResult(DeleteOutcome Outcome, DeleteBlock Block = Del
 {
     public string Message => Outcome switch
     {
+        DeleteOutcome.Deleted when OperatingSystem.IsLinux() => "Moved to the Trash.",
         DeleteOutcome.Deleted => "Moved to the Recycle Bin.",
         DeleteOutcome.Blocked => DeleteSafety.Explain(Block),
         DeleteOutcome.StillThere => "It's still there (the delete was cancelled or only partly done). The chart wasn't changed; rescan the folder to see what's left.",
