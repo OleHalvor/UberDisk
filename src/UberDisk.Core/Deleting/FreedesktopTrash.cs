@@ -10,6 +10,7 @@ namespace UberDisk.Core.Deleting;
 /// home goes to <c>{dataHome}/Trash</c>; elsewhere to <c>{top}/.Trash/{uid}</c> when <c>{top}/.Trash</c> is a sticky
 /// directory, else to <c>{top}/.Trash-{uid}</c>. The item is moved only with <see cref="LibC.Rename"/>, which never
 /// copies and never replaces anything, so nothing is ever deleted for good: if the move can't be done, the item stays.
+/// Trash folders must be real directories owned by the user, so nobody else can read or empty what lands there.
 /// </summary>
 [SupportedOSPlatform("linux")]
 public sealed class FreedesktopTrash : IRecycler
@@ -18,6 +19,7 @@ public sealed class FreedesktopTrash : IRecycler
     private const int MaxNameAttempts = 10_000;
 
     private readonly string _dataHome;
+    private readonly uint _uidNum;
     private readonly string _uid;
     private readonly Func<string, string> _topDirOf;
     private readonly Func<string, ulong> _devOf;
@@ -32,7 +34,8 @@ public sealed class FreedesktopTrash : IRecycler
         _dataHome = !string.IsNullOrEmpty(xdg) && Path.IsPathFullyQualified(xdg)
             ? Path.TrimEndingDirectorySeparator(xdg)
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
-        _uid = LibC.GetUid().ToString(CultureInfo.InvariantCulture);
+        _uidNum = LibC.GetUid();
+        _uid = _uidNum.ToString(CultureInfo.InvariantCulture);
         _topDirOf = p => MountInfo.Of(p, MountInfo.Read())?.MountPoint
                          ?? throw new IOException($"Cannot find the mount of '{p}'.");
         // The data home may be a symlink to where it really lives; the item itself is never followed.
@@ -44,6 +47,7 @@ public sealed class FreedesktopTrash : IRecycler
     internal FreedesktopTrash(string dataHome, uint uid, Func<string, string> topDirOf, Func<string, ulong> devOf)
     {
         _dataHome = Path.TrimEndingDirectorySeparator(dataHome);
+        _uidNum = uid;
         _uid = uid.ToString(CultureInfo.InvariantCulture);
         _topDirOf = topDirOf;
         _devOf = devOf;
@@ -54,6 +58,7 @@ public sealed class FreedesktopTrash : IRecycler
     /// <summary>
     /// Writes <c>info/&lt;name&gt;.trashinfo</c> under a name not yet used, then renames the item to
     /// <c>files/&lt;name&gt;</c>. If the rename fails, the <c>.trashinfo</c> is removed and the error rethrown.
+    /// Throws <see cref="ArgumentException"/> for a path that is, or is inside, a trash folder.
     /// </summary>
     public void Recycle(string path, bool isDirectory)
     {
@@ -62,6 +67,8 @@ public sealed class FreedesktopTrash : IRecycler
         var top = _topDirOf(path);
         if (DeleteSafety.CheckPath(path, top) != DeleteBlock.None)
             throw new ArgumentException("Refusing an unsafe path.", nameof(path));
+        if (IsInTrash(path, top))
+            throw new ArgumentException("It's inside the Trash; empty or restore it from the file manager.", nameof(path));
 
         bool home = IsHome(path);
         var root = home ? EnsureHomeTrash() : EnsureTopTrash(path, top);
@@ -130,14 +137,22 @@ public sealed class FreedesktopTrash : IRecycler
 
     private bool IsHome(string path) => _devOf(path) == _devOf(_dataHome);
 
+    /// <summary>True when <paramref name="path"/> is, or is inside, the home trash or a trash folder in <paramref name="top"/>.</summary>
+    private bool IsInTrash(string path, string top)
+    {
+        var t = Path.TrimEndingDirectorySeparator(top);
+        foreach (var root in new[] { HomeTrash, Path.Combine(t, ".Trash"), Path.Combine(t, ".Trash-" + _uid) })
+            if (path == root || IsInside(path, root)) return true;
+        return false;
+    }
+
     private string EnsureHomeTrash()
     {
         var root = HomeTrash;
         Guard(root, () =>
         {
-            Directory.CreateDirectory(root, Mode0700);
-            Directory.CreateDirectory(Path.Combine(root, "files"), Mode0700);
-            Directory.CreateDirectory(Path.Combine(root, "info"), Mode0700);
+            if (!EnsureOwnDir(root)) throw new IOException($"'{root}' is not a folder of yours.");
+            EnsureSubDirs(root);
         });
         return root;
     }
@@ -151,7 +166,7 @@ public sealed class FreedesktopTrash : IRecycler
             var mine = Path.Combine(dotTrash, _uid);
             try
             {
-                if (EnsureRealDir(mine))
+                if (EnsureOwnDir(mine))
                 {
                     EnsureSubDirs(mine);
                     return mine;
@@ -166,26 +181,29 @@ public sealed class FreedesktopTrash : IRecycler
         var root = Path.Combine(top, ".Trash-" + _uid);
         Guard(root, () =>
         {
-            if (!EnsureRealDir(root)) throw new IOException($"'{root}' is not a folder.");
+            if (!EnsureOwnDir(root)) throw new IOException($"'{root}' is not a folder of yours.");
             EnsureSubDirs(root);
         });
         return root;
     }
 
-    private static void EnsureSubDirs(string root)
+    private void EnsureSubDirs(string root)
     {
         foreach (var sub in new[] { "files", "info" })
         {
             var dir = Path.Combine(root, sub);
-            if (!EnsureRealDir(dir)) throw new IOException($"'{dir}' is not a folder.");
+            if (!EnsureOwnDir(dir)) throw new IOException($"'{dir}' is not a folder of yours.");
         }
     }
 
-    /// <summary>Creates <paramref name="dir"/> with mode 0700 when missing; false when it is anything but a real directory.</summary>
-    private static bool EnsureRealDir(string dir)
+    /// <summary>
+    /// Creates <paramref name="dir"/> with mode 0700 when missing; false when it is anything but a real directory
+    /// owned by the user.
+    /// </summary>
+    private bool EnsureOwnDir(string dir)
     {
         if (!LibC.TryStat(dir, out _)) Directory.CreateDirectory(dir, Mode0700);
-        return LibC.TryStat(dir, out var st) && st.Kind == FileKind.Directory;
+        return LibC.TryStat(dir, out var st) && st.Kind == FileKind.Directory && st.Uid == _uidNum;
     }
 
     private static void Guard(string root, Action create)

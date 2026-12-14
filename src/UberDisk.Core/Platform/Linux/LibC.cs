@@ -10,9 +10,9 @@ public enum FileKind { Other, File, Directory, Symlink }
 /// The parts of <c>statx(2)</c> the scanner and the delete checks use. <see cref="Dev"/> is glibc's
 /// <c>makedev(major, minor)</c>, the same number as <c>st_dev</c>. <see cref="Blocks"/> counts 512-byte units.
 /// <see cref="BirthTicks"/> is the UTC creation time in <see cref="DateTime"/> ticks, or 0 when the file system
-/// doesn't report one.
+/// doesn't report one. <see cref="Uid"/> is the owner's user id.
 /// </summary>
-public readonly record struct FileStat(ulong Dev, ulong Ino, uint Nlink, long Blocks, FileKind Kind, long Size, long BirthTicks);
+public readonly record struct FileStat(ulong Dev, ulong Ino, uint Nlink, long Blocks, FileKind Kind, long Size, long BirthTicks, uint Uid);
 
 /// <summary>The few libc calls UberDisk needs on Linux.</summary>
 [SupportedOSPlatform("linux")]
@@ -32,6 +32,7 @@ public static partial class LibC
     {
         [FieldOffset(0)] public uint Mask;
         [FieldOffset(16)] public uint Nlink;
+        [FieldOffset(20)] public uint Uid;
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Ino;
         [FieldOffset(40)] public ulong Size;
@@ -77,7 +78,7 @@ public static partial class LibC
         long birth = (b.Mask & STATX_BTIME) != 0
             ? DateTime.UnixEpoch.Ticks + b.BtimeSec * TimeSpan.TicksPerSecond + b.BtimeNsec / 100
             : 0;
-        st = new FileStat(MakeDev(b.DevMajor, b.DevMinor), b.Ino, b.Nlink, (long)b.Blocks, kind, (long)b.Size, birth);
+        st = new FileStat(MakeDev(b.DevMajor, b.DevMinor), b.Ino, b.Nlink, (long)b.Blocks, kind, (long)b.Size, birth, b.Uid);
         return true;
     }
 

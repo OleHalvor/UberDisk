@@ -37,6 +37,14 @@ public class LibCTests
     }
 
     [LinuxFact]
+    public void TryStat_reports_owner()
+    {
+        using var t = new TempTree().File("a", 1);
+        Assert.True(LibC.TryStat(Path.Combine(t.Root, "a"), out var st));
+        Assert.Equal(LibC.GetUid(), st.Uid);
+    }
+
+    [LinuxFact]
     public void TryStat_directory()
     {
         using var t = new TempTree().Dir("d");

@@ -15,23 +15,32 @@ public class TrashTests
     private static readonly uint Uid = LibC.GetUid();
 
     /// <summary>A trash whose data home is {root}/data, with every path on one device and {root} as the top dir.</summary>
-    private static (FreedesktopTrash Trash, string Home) HomeTrash(TempTree t)
+    private static (FreedesktopTrash Trash, string Home) HomeTrash(TempTree t, uint? uid = null)
     {
         var data = Path.Combine(t.Root, "data");
         Directory.CreateDirectory(data);
-        return (new FreedesktopTrash(data, Uid, _ => t.Root, _ => 1), Path.Combine(data, "Trash"));
+        return (new FreedesktopTrash(data, uid ?? Uid, _ => t.Root, _ => 1), Path.Combine(data, "Trash"));
     }
 
     /// <summary>A trash whose data home is on another device than {root}/top, the item's top dir.</summary>
-    private static (FreedesktopTrash Trash, string Top) TopTrash(TempTree t)
+    private static (FreedesktopTrash Trash, string Top) TopTrash(TempTree t, uint? uid = null)
     {
         var data = Path.Combine(t.Root, "data");
         var top = Path.Combine(t.Root, "top");
         Directory.CreateDirectory(data);
         Directory.CreateDirectory(top);
-        var trash = new FreedesktopTrash(data, Uid, _ => top, p => p.StartsWith(data, StringComparison.Ordinal) ? 1ul : 2ul);
+        var trash = new FreedesktopTrash(data, uid ?? Uid, _ => top, p => p.StartsWith(data, StringComparison.Ordinal) ? 1ul : 2ul);
         return (trash, top);
     }
+
+    private static void MakeStickyWorldWritable(string dir) =>
+        File.SetUnixFileMode(dir, UnixFileMode.StickyBit | Mode0700 | UnixFileMode.GroupRead | UnixFileMode.GroupWrite
+            | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
+
+    /// <summary>Every entry below <paramref name="dir"/>, relative, sorted.</summary>
+    private static string[] Entries(string dir) =>
+        Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories)
+            .Select(e => Path.GetRelativePath(dir, e)).Order(StringComparer.Ordinal).ToArray();
 
     private static Dictionary<string, string> Info(string file) =>
         File.ReadAllLines(file).Skip(1).Select(l => l.Split('=', 2)).ToDictionary(p => p[0], p => p[1]);
@@ -155,8 +164,7 @@ public class TrashTests
         var (trash, top) = TopTrash(t);
         var dotTrash = Path.Combine(top, ".Trash");
         Directory.CreateDirectory(dotTrash);
-        File.SetUnixFileMode(dotTrash, UnixFileMode.StickyBit | Mode0700 | UnixFileMode.GroupRead | UnixFileMode.GroupWrite
-            | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
+        MakeStickyWorldWritable(dotTrash);
         var item = Path.Combine(top, "x");
         File.WriteAllText(item, "x");
 
@@ -221,6 +229,106 @@ public class TrashTests
         {
             File.SetUnixFileMode(top, Mode0700);
         }
+    }
+
+    [LinuxFact]
+    public void Items_inside_the_home_Trash_are_refused()
+    {
+        using var t = new TempTree();
+        var (trash, home) = HomeTrash(t);
+        var x = Path.Combine(t.Root, "x");
+        File.WriteAllText(x, "x");
+        trash.Recycle(x, false);
+        var before = Entries(home);
+
+        foreach (var p in new[] { home, home + "/", Path.Combine(home, "info"), Path.Combine(home, "files"), Path.Combine(home, "files", "x") })
+        {
+            var e = Assert.Throws<ArgumentException>(() => trash.Recycle(p, Directory.Exists(p)));
+            Assert.Contains("It's inside the Trash; empty or restore it from the file manager.", e.Message);
+            Assert.True(Path.Exists(p));
+        }
+        Assert.Equal(before, Entries(home));
+        Assert.Equal("x", File.ReadAllText(Path.Combine(home, "files", "x")));
+    }
+
+    [LinuxFact]
+    public void Items_inside_a_topdir_Trash_are_refused()
+    {
+        using var t = new TempTree();
+        var (trash, top) = TopTrash(t);
+        var y = Path.Combine(top, "y");
+        File.WriteAllText(y, "y");
+        trash.Recycle(y, false);
+        var dotTrash = Path.Combine(top, ".Trash");
+        Directory.CreateDirectory(Path.Combine(dotTrash, "other"));
+        var before = Entries(top);
+
+        var root = Path.Combine(top, ".Trash-" + Uid);
+        foreach (var p in new[] { root, Path.Combine(root, "files", "y"), Path.Combine(root, "info"), dotTrash, Path.Combine(dotTrash, "other") })
+        {
+            Assert.Throws<ArgumentException>(() => trash.Recycle(p, Directory.Exists(p)));
+            Assert.True(Path.Exists(p));
+        }
+        Assert.Equal(before, Entries(top));
+
+        var lookalike = Path.Combine(top, ".Trash-" + Uid + "x");
+        File.WriteAllText(lookalike, "z");
+        trash.Recycle(lookalike, false);
+        Assert.True(File.Exists(Path.Combine(root, "files", ".Trash-" + Uid + "x")));
+    }
+
+    [LinuxFact]
+    public void Home_trash_owned_by_someone_else_is_refused()
+    {
+        using var t = new TempTree();
+        var (trash, home) = HomeTrash(t, Uid + 1); // the Trash we make is owned by Uid, not by the trash's user
+        Directory.CreateDirectory(home);
+        var item = Path.Combine(t.Root, "a.txt");
+        File.WriteAllText(item, "keep");
+
+        Assert.Throws<IOException>(() => trash.Recycle(item, false));
+
+        Assert.Equal("keep", File.ReadAllText(item));
+        Assert.Empty(Directory.GetFiles(t.Root, "*.trashinfo", SearchOption.AllDirectories));
+    }
+
+    [LinuxFact]
+    public void Trash_dash_uid_owned_by_someone_else_is_refused()
+    {
+        using var t = new TempTree();
+        uint other = Uid + 1;
+        var (trash, top) = TopTrash(t, other);
+        var root = Path.Combine(top, ".Trash-" + other);
+        Directory.CreateDirectory(root);
+        var item = Path.Combine(top, "x");
+        File.WriteAllText(item, "keep");
+
+        Assert.Throws<IOException>(() => trash.Recycle(item, false));
+
+        Assert.Equal("keep", File.ReadAllText(item));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+    }
+
+    [LinuxFact]
+    public void Dot_Trash_uid_owned_by_someone_else_is_not_used()
+    {
+        using var t = new TempTree();
+        uint other = Uid + 1;
+        var (trash, top) = TopTrash(t, other);
+        var dotTrash = Path.Combine(top, ".Trash");
+        Directory.CreateDirectory(dotTrash);
+        MakeStickyWorldWritable(dotTrash);
+        var mine = Path.Combine(dotTrash, other.ToString(CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(mine);
+        var item = Path.Combine(top, "x");
+        File.WriteAllText(item, "keep");
+
+        // Falls back to .Trash-{uid}, which is refused too because this process can't create it as that user.
+        var e = Assert.Throws<IOException>(() => trash.Recycle(item, false));
+
+        Assert.Contains(Path.Combine(top, ".Trash-" + other), e.Message);
+        Assert.Equal("keep", File.ReadAllText(item));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(mine));
     }
 
     [LinuxFact]
