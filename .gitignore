@@ -484,3 +484,6 @@ $RECYCLE.BIN/
 
 # Release output of build.cmd release
 dist/
+
+# Local git worktrees
+.worktrees/
