@@ -63,7 +63,7 @@
                         Cursor="Hand" ToolTip.Tip="{Binding Tooltip}" PointerReleased="Card_PointerReleased">
                   <StackPanel>
                     <Grid>
-                      <TextBlock FontSize="14"><Run Text="{Binding Letter}" FontWeight="Bold" /><Run Text=" " /><Run Text="{Binding Label}" /></TextBlock>
+                      <TextBlock FontSize="14" Margin="0,0,22,0" TextTrimming="CharacterEllipsis"><Run Text="{Binding Letter}" FontWeight="Bold" /><Run Text=" " /><Run Text="{Binding Label}" /></TextBlock>
                       <Button x:Name="rescan" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,-4,-6,-4"
                               Theme="{StaticResource IconButton}" Width="26" Height="26" FontSize="16"
                               Foreground="{StaticResource Accent}" Content="{x:Static local:Icons.Rescan}" ToolTip.Tip="Rescan (F5)"
