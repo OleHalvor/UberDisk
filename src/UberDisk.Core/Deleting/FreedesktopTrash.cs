@@ -108,7 +108,7 @@ public sealed class FreedesktopTrash : IRecycler
     /// The folder holding <c>files/</c> and <c>info/</c> that <see cref="Recycle"/> would use for
     /// <paramref name="path"/>, created when missing. Throws <see cref="IOException"/> when no usable trash exists.
     /// </summary>
-    public string TrashRootFor(string path)
+    internal string TrashRootFor(string path)
     {
         path = Path.TrimEndingDirectorySeparator(path);
         return IsHome(path) ? EnsureHomeTrash() : EnsureTopTrash(path, _topDirOf(path));
