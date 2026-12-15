@@ -49,6 +49,7 @@ mkdir -p "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/doc/ube
 ln -s ../lib/uberdisk/UberDisk "$root/usr/bin/uberdisk"
 cp packaging/linux/uberdisk.desktop "$root/usr/share/applications/uberdisk.desktop"
 cp packaging/linux/copyright "$root/usr/share/doc/uberdisk/copyright"
+cp packaging/linux/notices/*.txt "$root/usr/share/doc/uberdisk/"
 for png in packaging/linux/icons/*.png; do
   n=$(basename "$png" .png)
   mkdir -p "$root/usr/share/icons/hicolor/${n}x${n}/apps"
