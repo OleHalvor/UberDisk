@@ -10,7 +10,8 @@
     <AssemblyName>UberDisk</AssemblyName>
     <RootNamespace>UberDisk.Avalonia</RootNamespace>
     <ApplicationIcon>..\UberDisk.App\Assets\UberDisk.ico</ApplicationIcon>
-    <Version>0.4.0</Version>
+    <!-- Windows: per-monitor DPI, long paths, runs as the normal user. Ignored on Linux. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>UberDisk</Product>
     <AssemblyTitle>UberDisk disk space viewer</AssemblyTitle>
@@ -21,6 +22,20 @@
     <RepositoryUrl>https://github.com/OleHalvor/UberDisk</RepositoryUrl>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <!--
+    The Windows download: build.cmd release-new (or dotnet publish -c Release -r win-x64 -p:UberDiskRelease=true).
+    One self-contained, compressed UberDisk.exe that needs no .NET install and can replace itself when it updates.
+  -->
+  <PropertyGroup Condition="'$(UberDiskRelease)' == 'true' and $(RuntimeIdentifier.StartsWith('win'))">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
   <!--

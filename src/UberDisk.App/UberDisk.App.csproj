@@ -12,7 +12,6 @@
     <RootNamespace>UberDisk.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\UberDisk.ico</ApplicationIcon>
-    <Version>0.4.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>UberDisk</Product>
     <AssemblyTitle>UberDisk disk space viewer</AssemblyTitle>

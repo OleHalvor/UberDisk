@@ -38,10 +38,12 @@ You need the .NET 10 SDK or newer (`dotnet --version`). The app targets .NET 10 
 ```
 build.cmd            :: builds Release into .\publish and starts UberDisk.exe
 build.cmd release    :: runs the tests, then builds the downloads into .\dist (UberDisk\UberDisk.exe, UberDisk-Setup.exe)
+build.cmd new        :: builds the new (Avalonia) UI into .\publish-new and starts it
+build.cmd release-new :: the same two downloads built from the new UI, into .\dist\new, for testing
 ```
 
 On Ubuntu, `./build.sh release` runs the tests and builds the Linux download, `dist/uberdisk_<version>_amd64.deb`
-(it needs `dpkg-deb`, which Ubuntu has). Both app projects must carry the same `<Version>`; put the `.deb` on the same
+(it needs `dpkg-deb`, which Ubuntu has). The version comes from `<Version>` in `Directory.Build.props`, for every build; put the `.deb` on the same
 GitHub release as `UberDisk.exe`.
 
 or by hand:

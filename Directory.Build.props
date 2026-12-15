@@ -1,4 +1,9 @@
 <Project>
+  <!-- The one version number of UberDisk: both apps, the installer and the .deb read it from here. -->
+  <PropertyGroup>
+    <Version>0.4.0</Version>
+  </PropertyGroup>
+
   <!-- Release download (build.cmd release): no debug files, and no build-machine folder names inside the binaries. -->
   <PropertyGroup Condition="'$(UberDiskRelease)' == 'true'">
     <DebugType>none</DebugType>

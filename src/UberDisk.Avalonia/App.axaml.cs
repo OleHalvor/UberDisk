@@ -72,6 +72,17 @@ public partial class App : Application
         catch { /* nowhere left to report to */ }
     }
 
+    /// <summary>Appends a plain note to the crash log, for a problem that has no window left to be shown in.</summary>
+    internal static void LogNote(string note)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(CrashLog)!);
+            File.AppendAllText(CrashLog, $"UberDisk {Version}\r\n{DateTime.Now:yyyy-MM-dd HH:mm:ss}\r\n\r\n{note}\r\n" + new string('-', 60) + "\r\n", Encoding.UTF8);
+        }
+        catch { /* nowhere left to report to */ }
+    }
+
     private static void Report(Exception ex, bool fatal)
     {
         string kind = fatal ? "crash" : "error";

@@ -27,14 +27,8 @@ fi
 
 command -v dpkg-deb >/dev/null 2>&1 || { echo "dpkg-deb is missing. Install it with: sudo apt install dpkg" >&2; exit 1; }
 
-version_of() { sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$1" | head -1; }
-version=$(version_of "$app")
-wpf_version=$(version_of src/UberDisk.App/UberDisk.App.csproj)
-[ -n "$version" ] || { echo "No <Version> in $app" >&2; exit 1; }
-if [ "$version" != "$wpf_version" ]; then
-  echo "Versions differ: Avalonia $version, WPF $wpf_version. Set the same <Version> in both app projects." >&2
-  exit 1
-fi
+version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)
+[ -n "$version" ] || { echo "No <Version> in Directory.Build.props" >&2; exit 1; }
 
 dotnet test -c Release
 

@@ -5,7 +5,7 @@
 -->
 <Project Sdk="Microsoft.Build.NoTargets/3.7.134">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <InnoSetupVersion>6.7.1</InnoSetupVersion>
     <Iscc>$(NuGetPackageRoot)tools.innosetup\$(InnoSetupVersion)\tools\ISCC.exe</Iscc>
   </PropertyGroup>
@@ -16,6 +16,11 @@
 
   <Target Name="BuildSetup" AfterTargets="Build">
     <Error Condition="!Exists('$(Iscc)')" Text="Inno Setup's compiler isn't at $(Iscc)." />
-    <Exec Command="&quot;$(Iscc)&quot; /Qp &quot;$(MSBuildThisFileDirectory)UberDisk.iss&quot;" />
+    <!-- build.cmd release-new passes SourceExe and SetupOutDir to build the installer from the new UI's exe. -->
+    <PropertyGroup>
+      <IsccArgs Condition="'$(SourceExe)' != ''">$(IsccArgs) &quot;/DSourceExe=$(SourceExe)&quot;</IsccArgs>
+      <IsccArgs Condition="'$(SetupOutDir)' != ''">$(IsccArgs) &quot;/O$(SetupOutDir)&quot;</IsccArgs>
+    </PropertyGroup>
+    <Exec Command="&quot;$(Iscc)&quot; /Qp$(IsccArgs) &quot;$(MSBuildThisFileDirectory)UberDisk.iss&quot;" />
   </Target>
 </Project>
