@@ -12,6 +12,8 @@ Get `UberDisk.exe` from the [latest release](../../releases/latest) and run it f
 install. It is one self-contained file, so no .NET install is needed (the same file also comes zipped). The build is
 not code-signed, so Windows SmartScreen may warn the first time: choose "More info" then "Run anyway".
 
+On Ubuntu, get `uberdisk_<version>_amd64.deb` from the same release instead; see [Linux](#linux-preview).
+
 **Updates:** at startup UberDisk asks GitHub whether there is a newer release. If there is, a note in the drive rail
 offers **Install and restart**: it downloads the new `UberDisk.exe`, checks it against the SHA-256 GitHub lists for
 it, puts it in place of the old one and restarts. Nothing installs without that click. Click the version number at
@@ -30,6 +32,10 @@ build.cmd            :: builds Release into .\publish and starts UberDisk.exe
 build.cmd release    :: runs the tests, then builds the download into .\dist (UberDisk.exe and UberDisk-win-x64.zip)
 ```
 
+On Ubuntu, `./build.sh release` runs the tests and builds the Linux download, `dist/uberdisk_<version>_amd64.deb`
+(it needs `dpkg-deb`, which Ubuntu has). Both app projects must carry the same `<Version>`; put the `.deb` on the same
+GitHub release as `UberDisk.exe`.
+
 or by hand:
 
 ```
@@ -41,11 +47,22 @@ No admin rights are needed. Run as administrator only if you want the "Unscanned
 
 ## Linux (preview)
 
-UberDisk also runs on Linux (tested on Ubuntu), from source. There is no download yet. Install the .NET 10 SDK with
-`sudo apt install dotnet-sdk-10.0` (Ubuntu 24.04 and newer) or with Microsoft's
-[dotnet-install script](https://learn.microsoft.com/dotnet/core/install/linux-scripted-manual), then run:
+UberDisk also runs on Linux (tested on Ubuntu 24.04).
+
+**Install:** get `uberdisk_<version>_amd64.deb` from the [latest release](../../releases/latest) and open it (Files
+offers to install it), or run `sudo apt install ./uberdisk_<version>_amd64.deb`. Start UberDisk from the app menu or
+with `uberdisk`. It brings its own .NET, so there is nothing else to install. Remove it with `sudo apt remove uberdisk`.
+
+**Updates:** at startup UberDisk asks GitHub whether there is a newer release. If there is, a note in the drive rail
+offers **Download**, which gets the new `.deb` in your browser; open it to install over the old one. Nothing is
+downloaded or installed without that click. Click the version number at the bottom left to check now or to turn the
+startup check off.
+
+**From source:** install the .NET 10 SDK with `sudo apt install dotnet-sdk-10.0` (Ubuntu 24.04 and newer) or with
+Microsoft's [dotnet-install script](https://learn.microsoft.com/dotnet/core/install/linux-scripted-manual), then run:
 
 ```
+./build.sh                                                          # builds into ./publish and starts it
 dotnet run --project src/UberDisk.Avalonia -c Release
 dotnet run --project src/UberDisk.Avalonia -c Release -- --demo    # made-up drives, nothing read from disk
 ```
@@ -67,7 +84,6 @@ What is different from Windows:
 - **Open in file manager** (Ctrl+E) asks your file manager to highlight the item (Files, Dolphin, Nemo, …); if that
   doesn't work, it opens the folder.
 - **Settings** are kept in `~/.config/UberDisk/settings.ini`, the **crash log** in `~/.local/share/UberDisk/crash.log`.
-- **No auto-update.** Pull and run again; the version number at the bottom left opens the releases page.
 
 The Linux app is built with Avalonia and looks the same on Windows (the same `dotnet run` works there too). It will
 later replace the WPF app. It brings its own fonts, Inter and Fluent UI System Icons, both under open licences (see
