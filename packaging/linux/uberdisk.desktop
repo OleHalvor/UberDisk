@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=UberDisk
+GenericName=Disk Usage Analyzer
+Comment=See what takes up the space on your drives
+Exec=uberdisk
+Icon=uberdisk
+Terminal=false
+Categories=Utility;System;Filesystem;
+Keywords=disk;space;usage;storage;sunburst;
+StartupWMClass=UberDisk

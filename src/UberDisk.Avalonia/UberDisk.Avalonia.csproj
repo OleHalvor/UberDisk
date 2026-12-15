@@ -23,6 +23,17 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
 
+  <!--
+    The Linux download: ./build.sh release publishes this project self-contained for linux-x64 with
+    -p:UberDiskRelease=true into the .deb. Directory.Build.props drops debug info; SkiaSharp's native .pdb is
+    removed here.
+  -->
+  <Target Name="DropPdbsFromRelease" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(UberDiskRelease)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
