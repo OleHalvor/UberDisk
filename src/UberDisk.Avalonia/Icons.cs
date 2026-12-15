@@ -41,4 +41,10 @@ internal static class Icons
 
     /// <summary>ic_fluent_caret_down_12_regular (the WPF app's text "▾", which Inter doesn't have).</summary>
     public const string CaretDown = "\uF25F";
+
+    /// <summary>ic_fluent_checkmark_20_regular: a switched-on menu item (WPF shows Segoe E73A/E739 check boxes).</summary>
+    public const string Check = "\uF294";
+
+    /// <summary>ic_fluent_open_20_regular: opens a web page (WPF shows Segoe E774, a globe).</summary>
+    public const string OpenLink = "\uF582";
 }

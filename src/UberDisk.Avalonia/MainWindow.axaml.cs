@@ -84,6 +84,7 @@ public partial class MainWindow : Window
         _tick.Start();
         _driveRefresh.Start();
         UpdateAll();
+        StartUpdateCheck();
         if (Demo.ShotsDir is { } shots) await TakeDemoShotsAsync(shots);
     }
 
@@ -573,7 +574,6 @@ public partial class MainWindow : Window
     private void Back_Click(object? sender, RoutedEventArgs e) => Nav?.Back();
     private void Forward_Click(object? sender, RoutedEventArgs e) => Nav?.Forward();
     private void Up_Click(object? sender, RoutedEventArgs e) => Nav?.Up();
-    private void Version_Click(object? sender, RoutedEventArgs e) => Shell.OpenUrl(App.RepoUrl + "/releases");
 
     private void Card_PointerReleased(object? sender, PointerReleasedEventArgs e)
     {

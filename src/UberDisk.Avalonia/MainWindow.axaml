@@ -49,9 +49,29 @@
                    Foreground="{StaticResource TextDim}" FontWeight="SemiBold" />
         <Button x:Name="VersionButton" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="8,0,16,8" Padding="8,3"
                 Theme="{StaticResource CrumbButton}" FontSize="11" Foreground="{StaticResource TextFaint}"
-                ToolTip.Tip="Release notes" Click="Version_Click">
+                ToolTip.Tip="Updates and release notes" Click="Version_Click">
           <TextBlock x:Name="VersionText" />
         </Button>
+        <!-- Shown when GitHub has a newer release. Notify only: Download opens the release file in the browser. -->
+        <Border x:Name="UpdateBanner" DockPanel.Dock="Bottom" IsVisible="False" Margin="14,6,14,6" Padding="12,10,12,10"
+                CornerRadius="7" Background="#1E2433" BorderBrush="{StaticResource Accent}" BorderThickness="1">
+          <StackPanel>
+            <TextBlock x:Name="UpdateTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock x:Name="UpdateDetail" Margin="0,3,0,0" FontSize="12" Foreground="{StaticResource TextDim}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
+              <Button x:Name="UpdateDownloadBtn" Theme="{StaticResource PrimaryButton}" Height="28" FontSize="12.5" Padding="12,0"
+                      Content="Download" Click="UpdateDownload_Click" />
+              <Button Theme="{StaticResource CrumbButton}" FontSize="12" Padding="8,3" Margin="6,0,0,0" Content="Later"
+                      Click="UpdateLater_Click" ToolTip.Tip="Hide this until UberDisk starts again" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="-6,4,0,-3">
+              <Button Theme="{StaticResource CrumbButton}" FontSize="11.5" Padding="6,2" Foreground="{StaticResource TextFaint}"
+                      Content="What's new" Click="UpdateNotes_Click" ToolTip.Tip="Open the release notes on GitHub" />
+              <Button Theme="{StaticResource CrumbButton}" FontSize="11.5" Padding="6,2" Foreground="{StaticResource TextFaint}"
+                      Content="Skip this version" Click="UpdateSkip_Click" ToolTip.Tip="Don't mention this version again at startup" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
         <TextBlock x:Name="RailStatus" DockPanel.Dock="Bottom" Margin="16,8,16,6" FontSize="11.5"
                    Foreground="{StaticResource TextFaint}" TextWrapping="Wrap" />
         <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
