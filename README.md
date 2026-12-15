@@ -1,7 +1,8 @@
 # UberDisk
 
 A modern, trimmed-down take on OverDisk v0.11 (2005) for Windows 10/11 with SSDs. It does one thing:
-it shows a drive as a sunburst ("layered cake") so you can find what to delete.
+it shows a drive as a sunburst ("layered cake") so you can find what to delete. A [Linux preview](#linux-preview)
+runs from source.
 
 ![UberDisk showing a drive as a sunburst, hovering the biggest folder](docs/screenshots/drive.png)
 
@@ -10,6 +11,8 @@ it shows a drive as a sunburst ("layered cake") so you can find what to delete.
 Get `UberDisk.exe` from the [latest release](../../releases/latest) and run it from anywhere; there is nothing to
 install. It is one self-contained file, so no .NET install is needed (the same file also comes zipped). The build is
 not code-signed, so Windows SmartScreen may warn the first time: choose "More info" then "Run anyway".
+
+On Ubuntu, get `uberdisk_<version>_amd64.deb` from the same release instead; see [Linux](#linux-preview).
 
 **Updates:** at startup UberDisk asks GitHub whether there is a newer release. If there is, a note in the drive rail
 offers **Install and restart**: it downloads the new `UberDisk.exe`, checks it against the SHA-256 GitHub lists for
@@ -22,12 +25,16 @@ issue.
 
 ## Build and run
 
-You need the .NET 8 SDK or newer (`dotnet --version`). The app targets .NET 8 and also runs on newer runtimes.
+You need the .NET 10 SDK or newer (`dotnet --version`). The app targets .NET 10 and also runs on newer runtimes.
 
 ```
 build.cmd            :: builds Release into .\publish and starts UberDisk.exe
 build.cmd release    :: runs the tests, then builds the download into .\dist (UberDisk.exe and UberDisk-win-x64.zip)
 ```
+
+On Ubuntu, `./build.sh release` runs the tests and builds the Linux download, `dist/uberdisk_<version>_amd64.deb`
+(it needs `dpkg-deb`, which Ubuntu has). Both app projects must carry the same `<Version>`; put the `.deb` on the same
+GitHub release as `UberDisk.exe`.
 
 or by hand:
 
@@ -37,6 +44,50 @@ dotnet test                                    :: core unit tests
 ```
 
 No admin rights are needed. Run as administrator only if you want the "Unscanned (system / no access)" slice to shrink.
+
+## Linux (preview)
+
+UberDisk also runs on Linux (tested on Ubuntu 24.04).
+
+**Install:** get `uberdisk_<version>_amd64.deb` from the [latest release](../../releases/latest) and open it (Files
+offers to install it), or run `sudo apt install ./uberdisk_<version>_amd64.deb`. Start UberDisk from the app menu or
+with `uberdisk`. It brings its own .NET, so there is nothing else to install. Remove it with `sudo apt remove uberdisk`.
+
+**Updates:** at startup UberDisk asks GitHub whether there is a newer release. If there is, a note in the drive rail
+offers **Download**, which gets the new `.deb` in your browser; open it to install over the old one. Nothing is
+downloaded or installed without that click. Click the version number at the bottom left to check now or to turn the
+startup check off.
+
+**From source:** install the .NET 10 SDK with `sudo apt install dotnet-sdk-10.0` (Ubuntu 24.04 and newer) or with
+Microsoft's [dotnet-install script](https://learn.microsoft.com/dotnet/core/install/linux-scripted-manual), then run:
+
+```
+./build.sh                                                          # builds into ./publish and starts it
+dotnet run --project src/UberDisk.Avalonia -c Release
+dotnet run --project src/UberDisk.Avalonia -c Release -- --demo    # made-up drives, nothing read from disk
+```
+
+What is different from Windows:
+
+- **Drives** are your real mounts: `/`, `/home`, `/boot/efi`, USB disks under `/media` or `/run/media`. Snaps, tmpfs
+  and bind mounts are hidden. A scan stays on one filesystem (like `du -x`), counts allocated blocks, and counts a
+  hard-linked file once. Folders you can't read without root go into "Unscanned". Press **1–9** to pick a drive card
+  (there are no drive letters); the other shortcuts are as on Windows.
+- **Delete** moves the item to the desktop Trash (for your home: `~/.local/share/Trash`; on other disks:
+  `<mount>/.Trash-<uid>`, or `<mount>/.Trash/<uid>` when the disk has a shared `.Trash` folder), so you can restore
+  it from the Files app. The move is a single rename that never replaces anything, so nothing is ever deleted
+  permanently. That needs a file system that can rename without replacing and records when files were created, such
+  as ext4, btrfs, XFS or exFAT. Delete is refused on network shares, on removable flash media, and on NTFS disks
+  mounted through ntfs-3g (Ubuntu's default for NTFS) or other FUSE file systems; delete those in the file manager.
+  USB hard disks with a file system like the ones above are fine. Delete is also refused for folders with a symbolic
+  link or another mount inside, and for items already in the Trash.
+- **Open in file manager** (Ctrl+E) asks your file manager to highlight the item (Files, Dolphin, Nemo, …); if that
+  doesn't work, it opens the folder.
+- **Settings** are kept in `~/.config/UberDisk/settings.ini`, the **crash log** in `~/.local/share/UberDisk/crash.log`.
+
+The Linux app is built with Avalonia and looks the same on Windows (the same `dotnet run` works there too). It will
+later replace the WPF app. It brings its own fonts, Inter and Fluent UI System Icons, both under open licences (see
+`src/UberDisk.Avalonia/Assets/Fonts`).
 
 ## How to use it
 
@@ -78,10 +129,16 @@ src/UberDisk.Core         no UI; unit-tested on any OS
   Viz/Palette.cs                     mockup A palette: hue per top-level folder, lighter with depth, files greyer
   Viz/Navigator.cs                   zoom path + back/forward history, kept as names so it survives rescans
   Updates/Updater.cs                 latest GitHub release, download + SHA-256 check, swap the running exe
-src/UberDisk.App          WPF shell (layout B) + SkiaSharp renderer
-  SunburstPainter.cs                 all drawing (no WPF), SunburstView.cs = mouse handling
+  Scanning/LinuxDirectoryReader.cs   Linux reader: statx per entry, allocated blocks, stays on one filesystem
+  Platform/Linux/                    mounts as drives (mountinfo, sysfs), libc calls
+  Deleting/FreedesktopTrash.cs       move to the desktop Trash with rename(2), never deletes
+src/UberDisk.Render       SkiaSharp renderer, no UI framework (shared by both apps and tools/Preview)
+  SunburstPainter.cs                 all drawing; TiledRaster.cs draws a frame on several cores
+src/UberDisk.App          WPF shell (layout B)
+  SunburstView.cs                    mouse handling
   MainWindow.xaml(.cs)               drive rail, top bar, breadcrumb, hover card, context menu, keys
   MainWindow.Update.cs               update check at startup, the update note in the rail, install and restart
+src/UberDisk.Avalonia     Avalonia shell for Linux (and Windows), same layout; will replace the WPF shell
 tests/UberDisk.Core.Tests xUnit tests for scanner, layout, queue, palette
 tools/Preview             renders the chart to PNG headless (used to check the drawing without Windows)
 ```
@@ -100,7 +157,7 @@ SSDs get one and a half threads per physical core (4–16); HDDs get 2 threads, 
 
 - **Incremental rescan** (USN journal) and **MFT reading** for WizTree-class speed. Both need admin rights; planned
   as an optional fast path, with today's scanner as the fallback.
-- Hard links (WinSxS) are counted once per link, like Explorer does.
+- On Windows, hard links (WinSxS) are counted once per link, like Explorer does.
 
 ## Licence
 

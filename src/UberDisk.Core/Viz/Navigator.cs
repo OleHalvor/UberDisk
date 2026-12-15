@@ -1,4 +1,5 @@
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform;
 
 namespace UberDisk.Core.Viz;
 
@@ -46,7 +47,7 @@ public sealed class Navigator
 
     public void Go(string[] path)
     {
-        if (path.SequenceEqual(Path, StringComparer.OrdinalIgnoreCase)) return;
+        if (path.SequenceEqual(Path, PathCompare.Comparer)) return;
         _back.Add(Path.ToArray());
         _forward.Clear();
         Path = path;

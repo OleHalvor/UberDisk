@@ -1,6 +1,8 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using UberDisk.Core.Deleting;
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform.Linux;
 using UberDisk.Core.Scanning;
 
 namespace UberDisk.Core.Tests;
@@ -221,6 +223,7 @@ public class DeleteTests
     [Fact]
     public void Paths_over_259_characters_are_refused()
     {
+        if (OperatingSystem.IsLinux()) return; // Linux allows 4096: see Long_path_allowed_up_to_4096
         var root = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
         var longPath = Path.Combine(root, new string('a', 300));
         Assert.Equal(DeleteBlock.PathTooLong, DeleteSafety.CheckPath(longPath, root));
@@ -661,5 +664,154 @@ public class DeleteTests
 
         Assert.Equal(DeleteOutcome.Deleted, r.Outcome);
         Assert.Equal(Without(before, "UberDisk-test-delete-me.tmp"), Snapshot(t.Root));
+    }
+
+    // ---------------- Linux ----------------
+
+    [LinuxFact]
+    public void Identity_changes_when_file_is_recreated()
+    {
+        using var t = new TempTree().File("x.bin", 10);
+        var p = Path.Combine(t.Root, "x.bin");
+        var written = File.GetLastWriteTimeUtc(p);
+        var before = DeleteSafety.Identity(new FileInfo(p));
+        File.Delete(p);
+        Thread.Sleep(30); // the inode number is often reused; the birth time moves only once per kernel clock tick
+        File.WriteAllBytes(p, new byte[10]);
+        File.SetLastWriteTimeUtc(p, written);
+
+        var after = DeleteSafety.Identity(new FileInfo(p));
+
+        Assert.NotNull(before);
+        Assert.NotNull(after);
+        Assert.NotEqual(before, after);
+    }
+
+    [LinuxFact]
+    public void Long_path_allowed_up_to_4096()
+    {
+        var root = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
+        Assert.Equal(4096, DeleteSafety.MaxPathLength);
+        Assert.Equal(DeleteBlock.None, DeleteSafety.CheckPath(Path.Combine(root, new string('a', 300)), root));
+        var limit = root + "/" + new string('a', 4096 - root.Length - 1);
+        Assert.Equal(DeleteBlock.None, DeleteSafety.CheckPath(limit, root));
+        Assert.Equal(DeleteBlock.PathTooLong, DeleteSafety.CheckPath(limit + "a", root));
+    }
+
+    [LinuxFact]
+    public void Messages_say_Trash()
+    {
+        foreach (var b in Enum.GetValues<DeleteBlock>())
+        {
+            var text = DeleteSafety.Explain(b);
+            Assert.DoesNotContain("Recycle Bin", text);
+            Assert.DoesNotContain("Explorer", text);
+            Assert.DoesNotContain("Windows", text);
+            if (b != DeleteBlock.None) Assert.NotEqual(b.ToString(), text);
+        }
+        Assert.Equal("Moved to the Trash.", new DeleteResult(DeleteOutcome.Deleted).Message);
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void Plan_and_Execute_with_FreedesktopTrash_end_to_end()
+    {
+        using var t = Sample();
+        using var home = new TempTree();
+        var data = Path.Combine(home.Root, "data");
+        Directory.CreateDirectory(data);
+        var trash = new FreedesktopTrash(data, LibC.GetUid(), _ => t.Root, _ => 1);
+        var root = Scan(t);
+        var photos = Find(root, "photos");
+        var before = Snapshot(t.Root);
+        var (plan, block) = DeleteSafety.Plan(photos, root, false);
+        Assert.Equal(DeleteBlock.None, block);
+
+        var r = new Deleter(trash).Execute(plan!, plan!.Path, root, false);
+
+        Assert.Equal(DeleteOutcome.Deleted, r.Outcome);
+        Assert.Equal("Moved to the Trash.", r.Message);
+        Assert.Equal(Without(before, "photos"), Snapshot(t.Root));
+        var trashed = Path.Combine(data, "Trash", "files", "photos");
+        Assert.True(File.Exists(Path.Combine(trashed, "sub", "b.jpg")));
+        Assert.True(File.Exists(Path.Combine(data, "Trash", "info", "photos.trashinfo")));
+        Assert.DoesNotContain(photos, root.Children!);
+    }
+
+    private static IReadOnlyList<MountEntry> Mounts(params string[] mountPoints) =>
+        MountInfo.Parse(string.Join("\n", mountPoints.Select((m, i) =>
+            $"{30 + i} 1 8:{i} / {m} rw,relatime shared:{i} - ext4 /dev/sda{i} rw")));
+
+    [LinuxFact]
+    public void A_folder_with_a_mount_inside_is_refused_even_on_the_same_device()
+    {
+        using var t = Sample();
+        var photos = Path.Combine(t.Root, "photos");
+
+        var inside = DeleteSafety.CheckDisk(photos, true, () => Mounts("/", photos + "/sub"));
+        var sibling = DeleteSafety.CheckDisk(photos, true, () => Mounts("/", photos + "y"));
+        var itself = DeleteSafety.CheckDisk(photos, true, () => Mounts("/", photos));
+
+        Assert.Equal(DeleteBlock.ContainsLink, inside.block);
+        Assert.Null(inside.identity);
+        Assert.Equal(DeleteBlock.None, sibling.block);
+        Assert.Equal(DeleteBlock.None, itself.block);
+    }
+
+    [LinuxFact]
+    public void A_folder_is_refused_when_the_mount_table_cant_be_read()
+    {
+        using var t = Sample();
+        var photos = Path.Combine(t.Root, "photos");
+
+        var (block, id) = DeleteSafety.CheckDisk(photos, true, () => throw new IOException("no mountinfo"));
+
+        Assert.Equal(DeleteBlock.Unreadable, block);
+        Assert.Null(id);
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void An_item_without_a_birth_time_cant_be_identified()
+    {
+        using var t = Sample();
+        var file = Path.Combine(t.Root, "photos.zip");
+        var photos = Path.Combine(t.Root, "photos");
+        static FileStat? NoBirth(string p) => LibC.TryStat(p, out var st) ? st with { BirthTicks = 0 } : null;
+
+        Assert.Equal((DeleteBlock.CantIdentify, (string?)null), DeleteSafety.CheckDisk(file, false, () => Mounts("/"), NoBirth));
+        Assert.Equal((DeleteBlock.CantIdentify, (string?)null), DeleteSafety.CheckDisk(photos, true, () => Mounts("/"), NoBirth));
+        Assert.Equal((DeleteBlock.Unreadable, (string?)null), DeleteSafety.CheckDisk(file, false, () => Mounts("/"), _ => null));
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void Items_in_the_Trash_are_not_offered_for_delete()
+    {
+        var uid = LibC.GetUid();
+        using var t = new TempTree()
+            .File("data/Trash/files/old.txt", 10).File("data/Trash/info/old.txt.trashinfo", 10)
+            .File($".Trash-{uid}/files/a/b.bin", 10)
+            .File("photos/a.jpg", 10);
+        var trash = new FreedesktopTrash(Path.Combine(t.Root, "data"), uid, _ => t.Root, _ => 1);
+        var root = Scan(t);
+        DeleteBlock Check(string rel, Func<string, bool> isTrashFolder) => DeleteSafety.CheckTree(Find(root, rel), root, false, isTrashFolder);
+
+        foreach (var rel in new[] { "data/Trash", "data/Trash/files/old.txt", $".Trash-{uid}", $".Trash-{uid}/files/a/b.bin" })
+            Assert.Equal(DeleteBlock.InTrash, Check(rel, trash.IsTrashFolder));
+        Assert.Equal(DeleteBlock.None, Check("data", trash.IsTrashFolder));
+        Assert.Equal(DeleteBlock.None, Check("photos/a.jpg", trash.IsTrashFolder));
+        // A check that fails counts as "not in the Trash"; the Trash itself still refuses the move.
+        Assert.Equal(DeleteBlock.None, Check("data/Trash/files/old.txt", _ => throw new IOException("no mountinfo")));
+    }
+
+    [Fact]
+    public void Linux_identity_needs_a_birth_time()
+    {
+        var known = new FileStat(Dev: 64513, Ino: 42, Nlink: 1, Blocks: 8, Kind: FileKind.File, Size: 10, BirthTicks: 639328463389083017, Uid: 1000);
+
+        Assert.Null(DeleteSafety.LinuxIdentity(known with { BirthTicks = 0 }, isDirectory: false));
+        Assert.Equal("f:64513:42:639328463389083017", DeleteSafety.LinuxIdentity(known, isDirectory: false));
+        Assert.Equal("d:64513:42:639328463389083017", DeleteSafety.LinuxIdentity(known with { Kind = FileKind.Directory }, isDirectory: true));
     }
 }

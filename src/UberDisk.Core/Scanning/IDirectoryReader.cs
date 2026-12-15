@@ -49,7 +49,12 @@ public interface IDirectoryReader
 
 public static class DirectoryReaders
 {
-    /// <summary>The fastest reader for this OS: bulk NT directory queries on Windows, .NET enumeration elsewhere.</summary>
+    /// <summary>
+    /// The reader for this OS: bulk NT directory queries on Windows, <c>statx</c> with <c>du -x</c> semantics on
+    /// Linux, .NET enumeration elsewhere. Create one per scan (the Linux reader remembers hard links).
+    /// </summary>
     public static IDirectoryReader CreateDefault() =>
-        OperatingSystem.IsWindows() ? new Win32DirectoryReader() : new PortableDirectoryReader();
+        OperatingSystem.IsWindows() ? new Win32DirectoryReader()
+        : OperatingSystem.IsLinux() ? new LinuxDirectoryReader()
+        : new PortableDirectoryReader();
 }

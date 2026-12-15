@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
+using UberDisk.Render;
 
 namespace UberDisk.App;
 
@@ -24,6 +25,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        SunburstPainter.NoFiles = Demo.On;
         // UI thread: report and keep running.
         DispatcherUnhandledException += (_, args) =>
         {

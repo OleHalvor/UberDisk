@@ -1,8 +1,11 @@
 // Usage: Preview <folder to scan> <out.png> [zoom path relative to root, '/'-separated] [hover ring] [hover angle deg]
 using SkiaSharp;
-using UberDisk.App;
 using UberDisk.Core.Scanning;
 using UberDisk.Core.Viz;
+using UberDisk.Render;
+
+// The preview always counts as a demo: no segment order files are read or written.
+SunburstPainter.NoFiles = true;
 
 if (args[0] == "--anim") { AnimDemo.Run(args[1], args[2]); return; }
 if (args[0] == "--dups") { DupDemo.Run(args[1], args[2], long.Parse(args[3])); return; }
@@ -158,12 +161,6 @@ static class DupDemo
         using var data = s.Snapshot().Encode(SKEncodedImageFormat.Png, 90);
         File.WriteAllBytes(outPng, data.ToArray());
     }
-}
-
-namespace UberDisk.App
-{
-    // The app's Demo switch lives in WPF code; the preview always counts as a demo (no order files written).
-    internal static class Demo { public static bool On => true; }
 }
 
 static class PaletteDemo

@@ -1,6 +1,9 @@
+using System.Runtime.Versioning;
+using UberDisk.Core.Deleting;
 using UberDisk.Core.Drives;
 using UberDisk.Core.Duplicates;
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform.Linux;
 using UberDisk.Core.Scanning;
 
 namespace UberDisk.Core.Tests;
@@ -13,9 +16,10 @@ public class AfterDeleteTests
 {
     private static ScanOptions Opts() => new() { Threads = 2, Reader = new PortableDirectoryReader(4096) };
 
-    private static async Task<(ScanCoordinator co, DriveSession s)> Scanned(string root, DriveMeta meta)
+    private static async Task<(ScanCoordinator co, DriveSession s)> Scanned(string root, DriveMeta meta,
+        Func<string, IReadOnlyList<string>>? trashRootsUnder = null)
     {
-        var co = new ScanCoordinator(_ => Opts());
+        var co = new ScanCoordinator(_ => Opts(), trashRootsUnder: trashRootsUnder);
         co.UpdateDrives(new[] { meta });
         var s = co.Activate(root);
         for (int i = 0; i < 500 && s.State != ScanState.Done; i++) await Task.Delay(10);
@@ -45,7 +49,9 @@ public class AfterDeleteTests
             .File("big/movie.bin", 400 * 1024)
             .File("other/a.bin", 100 * 1024)
             .File("$Recycle.Bin/S-1-5-21-1/$Rold.bin", 8 * 1024);
-        var (co, s) = await Scanned(t.Root, new DriveMeta(t.Root, t.Root, "T", MediaKind.Ssd, 1L << 40, 1L << 40, true));
+        // On Linux the "$Recycle.Bin" folder stands in for the trash (Windows ignores this).
+        var (co, s) = await Scanned(t.Root, new DriveMeta(t.Root, t.Root, "T", MediaKind.Ssd, 1L << 40, 1L << 40, true),
+            r => new[] { Path.Combine(r, ScanCoordinator.RecycleBinName) });
         var tree = s.Tree!;
         long before = tree.Size;
 
@@ -105,6 +111,97 @@ public class AfterDeleteTests
         b.Parent!.RemoveChild(b);
         await co.AfterDeleteAsync(t.Root);
         Assert.Equal(4096, tree.Size);
+    }
+
+    [Fact]
+    public void AddChild_updates_sizes_up_the_tree()
+    {
+        using var t = new TempTree().File("a/x.bin", 4096).File("b/y.bin", 8192);
+        var root = ScanJob.ScanNow(t.Root, options: Opts());
+        var a = root.FindChildDir("a")!;
+        t.File("a/new/deep/z.bin", 16384).File("a/new/w.bin", 4096);
+        var fresh = ScanJob.ScanNow(Path.Combine(t.Root, "a", "new"), "new", Opts());
+
+        a.AddChild(fresh);
+
+        var again = ScanJob.ScanNow(t.Root, options: Opts());
+        Assert.Equal(again.FindChildDir("a")!.Size, a.Size);
+        Assert.Equal(again.Size, root.Size);
+        Assert.Equal(again.FileCount, root.FileCount);
+        Assert.Equal(again.DirCount, root.DirCount);
+        Assert.Same(fresh, a.FindChildDir("new"));
+        Assert.Same(a, fresh.Parent);
+        var sizes = a.Children!.Select(c => c.Size).ToList();
+        Assert.Equal(sizes.OrderByDescending(x => x), sizes);
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public async Task AfterDelete_counts_trashed_item_on_linux()
+    {
+        using var t = new TempTree()
+            .File("big/movie.bin", 1024 * 1024)
+            .File("other/a.bin", 100 * 1024)
+            .Dir("share");
+        var trashRoot = Path.Combine(t.Root, "share", "Trash");
+        var (co, s) = await Scanned(t.Root, new DriveMeta(t.Root, t.Root, "T", MediaKind.Ssd, 1L << 40, 1L << 40, true),
+            _ => new[] { trashRoot });
+        var tree = s.Tree!;
+        long before = tree.Size;
+        var trash = new FreedesktopTrash(Path.Combine(t.Root, "share"), LibC.GetUid(), _ => t.Root, _ => 1);
+
+        // The Trash folder doesn't exist yet at scan time: it is added.
+        var movie = (FileNode)Navigate(tree, "big/movie.bin");
+        movie.Parent!.RemoveChild(movie);
+        trash.Recycle(Path.Combine(t.Root, "big", "movie.bin"), false);
+        await co.AfterDeleteAsync(t.Root);
+
+        Assert.Same(tree, s.Tree);
+        Assert.InRange(tree.Size, before - 64 * 1024, before + 64 * 1024);
+        Assert.NotNull(tree.FindChildDir("share")!.FindChildDir("Trash"));
+
+        // Now it is in the tree: it is read again.
+        var a = (FileNode)Navigate(tree, "other/a.bin");
+        a.Parent!.RemoveChild(a);
+        trash.Recycle(Path.Combine(t.Root, "other", "a.bin"), false);
+        await co.AfterDeleteAsync(t.Root);
+
+        Assert.InRange(tree.Size, before - 64 * 1024, before + 64 * 1024);
+        Assert.Single(tree.FindChildDir("share")!.Children!.OfType<DirNode>(), d => d.Name == "Trash");
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public async Task Delete_moves_the_file_to_the_Trash_and_the_chart_keeps_its_size_on_linux()
+    {
+        // A made-up drive holding its own data home, so the home Trash is inside the scanned tree.
+        using var t = new TempTree()
+            .File("big/movie.bin", 1024 * 1024)
+            .File("other/a.bin", 100 * 1024)
+            .Dir("home/.local/share");
+        var dataHome = Path.Combine(t.Root, "home", ".local", "share");
+        var trash = new FreedesktopTrash(dataHome, LibC.GetUid(), _ => t.Root,
+            p => LibC.TryStat(p, out var st, followLinks: p == dataHome) ? st.Dev : throw new IOException($"Cannot read '{p}'."));
+        var (co, s) = await Scanned(t.Root, new DriveMeta(t.Root, t.Root, "T", MediaKind.Ssd, 1L << 40, 1L << 40, true),
+            trash.TrashRootsUnder);
+        var tree = s.Tree!;
+        long before = tree.Size;
+
+        var (plan, block) = DeleteSafety.Plan(Navigate(tree, "big/movie.bin"), tree, false);
+        Assert.Equal(DeleteBlock.None, block);
+        var result = new Deleter(trash).Execute(plan!, plan!.Path, tree, false);
+        Assert.Equal(DeleteOutcome.Deleted, result.Outcome);
+        await co.AfterDeleteAsync(t.Root);
+
+        Assert.Same(tree, s.Tree);
+        Assert.Equal(0, Navigate(tree, "big").Size);
+        Assert.True(Navigate(tree, "home/.local/share/Trash").Size >= 1024 * 1024);
+        Assert.InRange(tree.Size, before - 64 * 1024, before + 64 * 1024);
+        Assert.False(File.Exists(Path.Combine(t.Root, "big", "movie.bin")));
+        Assert.Equal(1024 * 1024, new FileInfo(Path.Combine(dataHome, "Trash", "files", "movie.bin")).Length);
+        var info = File.ReadAllText(Path.Combine(dataHome, "Trash", "info", "movie.bin.trashinfo"));
+        Assert.StartsWith("[Trash Info]\nPath=/", info);
+        Assert.Contains("/big/movie.bin\n", info);
     }
 
     [Fact]

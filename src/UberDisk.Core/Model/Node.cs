@@ -1,3 +1,5 @@
+using UberDisk.Core.Platform;
+
 namespace UberDisk.Core.Model;
 
 /// <summary>
@@ -128,7 +130,7 @@ public sealed class DirNode : Node
         var ch = Children;
         if (ch == null) return null;
         foreach (var c in ch)
-            if (c is DirNode d && string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase))
+            if (c is DirNode d && string.Equals(d.Name, name, PathCompare.Comparison))
                 return d;
         return null;
     }
@@ -184,6 +186,21 @@ public sealed class DirNode : Node
         long files = child is DirNode d ? d.FileCount : ((FileNode)child).Count;
         long dirs = child is DirNode d2 ? d2.DirCount + 1 : 0;
         AddUp(-child.Size, -files, -dirs);
+    }
+
+    /// <summary>Puts a new child in (a folder that appeared since the scan) and adds its size and counts to every ancestor.</summary>
+    public void AddChild(Node child)
+    {
+        var ch = Children ?? throw new InvalidOperationException("Folder has no children yet.");
+        var copy = new Node[ch.Length + 1];
+        Array.Copy(ch, copy, ch.Length);
+        child.Parent = this;
+        copy[^1] = child;
+        Array.Sort(copy, BySizeDesc.Instance);
+        PublishChildren(copy);
+        long files = child is DirNode d ? d.FileCount : ((FileNode)child).Count;
+        long dirs = child is DirNode d2 ? d2.DirCount + 1 : 0;
+        AddUp(child.Size, files, dirs);
     }
 }
 

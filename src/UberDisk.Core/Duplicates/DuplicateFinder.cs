@@ -1,7 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
+using UberDisk.Core.Deleting;
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform;
+using UberDisk.Core.Platform.Linux;
 using UberDisk.Core.Scanning;
 
 namespace UberDisk.Core.Duplicates;
@@ -53,7 +56,7 @@ public sealed class DuplicateResult
     public long Wasted { get; }
     public int Files { get; }
 
-    private readonly Dictionary<string, DuplicateGroup> _byPath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DuplicateGroup> _byPath = new(PathCompare.Comparer);
 
     /// <summary>The group a file belongs to, by full path, or null.</summary>
     public DuplicateGroup? GroupOf(string path) => _byPath.GetValueOrDefault(path);
@@ -70,6 +73,8 @@ public sealed class DuplicateOptions
     public HashCache? Cache { get; init; }
     /// <summary>While this returns true (a drive scan is running), hashing waits, so it never slows a scan.</summary>
     public Func<bool>? Busy { get; init; }
+    /// <summary>Linux: true for a trash folder, which is skipped. Null: the user's freedesktop Trash decides.</summary>
+    internal Func<string, bool>? IsTrashFolder { get; init; }
 }
 
 /// <summary>
@@ -138,6 +143,7 @@ public sealed class DuplicateFinder
     {
         var ct = _cts.Token;
         string rootPath = _root.FullPath;
+        var isTrashFolder = OperatingSystem.IsLinux() ? _options.IsTrashFolder ?? UserTrashFolders() : null;
 
         // 1. Candidates from the tree. A folder keeps only its biggest files as separate items, so when even the
         // smallest of those is over the minimum and the rest are bundled, the folder itself is listed from disk.
@@ -158,6 +164,8 @@ public sealed class DuplicateFinder
                 {
                     // Not the Recycle Bin: a file just deleted there would show up as a copy of its twin.
                     bool recycleBin = d.Parent == null && sub.Name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase);
+                    // Nor a Linux trash folder, at any depth (the home trash sits deep below "/").
+                    if (isTrashFolder?.Invoke(sub.FullPath) == true) continue;
                     if (!sub.IsSynthetic && !recycleBin) stack.Push(sub);
                 }
                 else if (c is FileNode { IsAggregate: true }) bundled = true;
@@ -170,7 +178,7 @@ public sealed class DuplicateFinder
             if (bundled && smallest != long.MaxValue && smallest >= _options.MinSize)
             {
                 ct.ThrowIfCancellationRequested();
-                var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var known = new HashSet<string>(PathCompare.Comparer);
                 for (int i = before; i < big.Count; i++) known.Add(big[i].name);
                 try
                 {
@@ -203,7 +211,7 @@ public sealed class DuplicateFinder
         // Same length; hard links to one file count once.
         var groups = candidates
             .GroupBy(c => c.Length)
-            .Select(g => g.GroupBy(c => c.Id ?? c.Path, StringComparer.OrdinalIgnoreCase).Select(x => x.First()).ToList())
+            .Select(g => g.GroupBy(c => c.Id ?? c.Path, PathCompare.Comparer).Select(x => x.First()).ToList())
             .Where(g => g.Count >= 2)
             .ToList();
 
@@ -247,7 +255,7 @@ public sealed class DuplicateFinder
             }
             foreach (var same in g.Where(c => c.Full != null).GroupBy(c => c.Full!))
             {
-                var copies = same.OrderBy(c => c.Path, StringComparer.OrdinalIgnoreCase).ToList();
+                var copies = same.OrderBy(c => c.Path, PathCompare.Comparer).ToList();
                 if (copies.Count < 2) continue;
                 result.Add(new DuplicateGroup(copies[0].Name, copies[0].Length, copies.Max(c => c.Allocated),
                     copies.Select(c => c.Path).ToList()));
@@ -258,6 +266,18 @@ public sealed class DuplicateFinder
         for (int i = 0; i < result.Count; i++) result[i].Index = i;
         _done = true;
         return new DuplicateResult(rootPath, _options.MinSize, result);
+    }
+
+    /// <summary>The current user's freedesktop trash folders; a folder whose mount can't be read counts as not one.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static Func<string, bool> UserTrashFolders()
+    {
+        var trash = new FreedesktopTrash();
+        return p =>
+        {
+            try { return trash.IsTrashFolder(p); }
+            catch (IOException) { return false; }
+        };
     }
 
     private long QuickBytes(long length) => Math.Min(length, 2L * _options.QuickChunk);
@@ -325,6 +345,7 @@ public sealed class DuplicateFinder
 
     private static string? FileId(string path)
     {
+        if (OperatingSystem.IsLinux()) return LibC.TryStat(path, out var st) ? $"{st.Dev}:{st.Ino}" : null;
         if (!OperatingSystem.IsWindows()) return null;
         try
         {
@@ -361,7 +382,7 @@ public sealed class HashCache
 {
     public sealed record Entry(long Length, long Ticks, string? Quick, string? Full);
 
-    private readonly Dictionary<string, Entry> _map = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Entry> _map = new(PathCompare.Comparer);
     private readonly object _lock = new();
     private readonly string? _file;
     private bool _dirty;

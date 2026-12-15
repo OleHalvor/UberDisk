@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -30,7 +30,7 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <TieredPGO>true</TieredPGO>
-    <!-- Runs on .NET 8 or any newer runtime that is installed. -->
+    <!-- Runs on .NET 10 or any newer runtime that is installed. -->
     <RollForward>Major</RollForward>
   </PropertyGroup>
 
@@ -59,6 +59,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UberDisk.Core\UberDisk.Core.csproj" />
+    <ProjectReference Include="..\UberDisk.Render\UberDisk.Render.csproj" />
   </ItemGroup>
 
   <ItemGroup>
