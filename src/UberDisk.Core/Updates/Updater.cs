@@ -7,7 +7,11 @@ namespace UberDisk.Core.Updates;
 /// <summary>The newest release on GitHub, as far as updating is concerned.</summary>
 /// <param name="ExeUrl">Download link of the release's UberDisk.exe, or null if the release has none.</param>
 /// <param name="ExeSha256">Lower-case hex SHA-256 that GitHub reports for that file, or null if it reports none.</param>
-public sealed record ReleaseInfo(string Tag, Version Version, string PageUrl, string? ExeUrl, long ExeSize, string? ExeSha256);
+/// <param name="DebUrl">Download link of the release's Ubuntu package (<see cref="Updater.DebAssetPattern"/>), or null.</param>
+/// <param name="DebSize">Size of that package in bytes, 0 if unknown.</param>
+/// <param name="DebSha256">Lower-case hex SHA-256 that GitHub reports for the package, or null.</param>
+public sealed record ReleaseInfo(string Tag, Version Version, string PageUrl, string? ExeUrl, long ExeSize, string? ExeSha256,
+    string? DebUrl = null, long DebSize = 0, string? DebSha256 = null);
 
 /// <summary>
 /// Self-update from GitHub releases with no installer: ask the releases API for the latest release, download its
@@ -19,6 +23,17 @@ public static class Updater
     public const string ExeAssetName = "UberDisk.exe";
     public const string OldSuffix = ".old";
     public const string DownloadSuffix = ".download";
+
+    /// <summary>File name of the Ubuntu package on a release: uberdisk_&lt;version&gt;_amd64.deb.</summary>
+    public const string DebAssetPattern = "uberdisk_*_amd64.deb";
+
+    private const string DebPrefix = "uberdisk_", DebSuffix = "_amd64.deb";
+
+    /// <summary>True for a release file named like <see cref="DebAssetPattern"/> (any case, non-empty version).</summary>
+    public static bool IsDebAsset(string name) =>
+        name.Length > DebPrefix.Length + DebSuffix.Length &&
+        name.StartsWith(DebPrefix, StringComparison.OrdinalIgnoreCase) &&
+        name.EndsWith(DebSuffix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>"v0.3.0", "0.3", "0.3.0-beta+abc" → 0.3.0 (build/revision filled with 0 so comparisons behave).</summary>
     public static Version? ParseVersion(string? text)
@@ -45,25 +60,38 @@ public static class Updater
         var tag = Str(root, "tag_name");
         if (ParseVersion(tag) is not { } version) return null;
 
-        string? url = null, sha = null;
-        long size = 0;
+        string? url = null, sha = null, debUrl = null, debSha = null;
+        long size = 0, debSize = 0;
+        bool exeFound = false, debFound = false;
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
             foreach (var a in assets.EnumerateArray())
             {
-                if (!string.Equals(Str(a, "name"), ExeAssetName, StringComparison.OrdinalIgnoreCase)) continue;
+                var name = Str(a, "name") ?? "";
+                bool isExe = !exeFound && string.Equals(name, ExeAssetName, StringComparison.OrdinalIgnoreCase);
+                bool isDeb = !debFound && !isExe && IsDebAsset(name);
+                if (!isExe && !isDeb) continue;
                 if (Str(a, "state") is { } state && state != "uploaded") continue;
-                url = Str(a, "browser_download_url");
-                size = a.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var n) ? n : 0;
-                if (Str(a, "digest") is { } digest && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
-                    sha = digest[7..].ToLowerInvariant();
-                break;
+                var (u, n, h) = Asset(a);
+                if (isExe) { exeFound = true; (url, size, sha) = (u, n, h); }
+                else { debFound = true; (debUrl, debSize, debSha) = (u, n, h); }
             }
         }
         // Only https downloads from GitHub itself.
-        if (url != null && !url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)) url = null;
-        return new ReleaseInfo(tag!, version, Str(root, "html_url") ?? "", url, size, sha);
+        if (url != null && !IsGitHub(url)) url = null;
+        if (debUrl != null && !IsGitHub(debUrl)) debUrl = null;
+        return new ReleaseInfo(tag!, version, Str(root, "html_url") ?? "", url, size, sha, debUrl, debSize, debSha);
     }
+
+    private static (string? url, long size, string? sha) Asset(JsonElement a)
+    {
+        long size = a.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var n) ? n : 0;
+        string? sha = Str(a, "digest") is { } digest && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+            ? digest[7..].ToLowerInvariant() : null;
+        return (Str(a, "browser_download_url"), size, sha);
+    }
+
+    private static bool IsGitHub(string url) => url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase);
 
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

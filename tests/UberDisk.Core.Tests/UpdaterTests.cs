@@ -54,6 +54,57 @@ public class UpdaterTests : IDisposable
         Assert.Equal("https://github.com/OleHalvor/UberDisk/releases/tag/v0.3.0", r.PageUrl);
     }
 
+    private const string DebSha = "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789";
+
+    private const string WithDeb = """
+        {
+          "tag_name": "v0.5.0", "html_url": "https://github.com/OleHalvor/UberDisk/releases/tag/v0.5.0",
+          "draft": false, "prerelease": false,
+          "assets": [
+            { "name": "uberdisk_0.5.0_arm64.deb", "size": 1, "state": "uploaded",
+              "browser_download_url": "https://github.com/OleHalvor/UberDisk/releases/download/v0.5.0/uberdisk_0.5.0_arm64.deb" },
+            { "name": "UberDisk.exe", "size": 71030919, "state": "uploaded",
+              "browser_download_url": "https://github.com/OleHalvor/UberDisk/releases/download/v0.5.0/UberDisk.exe" },
+            { "name": "uberdisk_0.5.0_amd64.deb", "size": 52000000, "state": "uploaded",
+              "digest": "sha256:ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
+              "browser_download_url": "https://github.com/OleHalvor/UberDisk/releases/download/v0.5.0/uberdisk_0.5.0_amd64.deb" },
+            { "name": "uberdisk_0.5.0_amd64.deb.sig", "size": 2, "state": "uploaded",
+              "browser_download_url": "https://github.com/OleHalvor/UberDisk/releases/download/v0.5.0/uberdisk_0.5.0_amd64.deb.sig" }
+          ]
+        }
+        """;
+
+    [Fact]
+    public void ReadsTheDebAssetOfTheLatestRelease()
+    {
+        var r = Updater.Parse(WithDeb)!;
+        Assert.Equal("https://github.com/OleHalvor/UberDisk/releases/download/v0.5.0/uberdisk_0.5.0_amd64.deb", r.DebUrl);
+        Assert.Equal(52000000, r.DebSize);
+        Assert.Equal(DebSha.ToLowerInvariant(), r.DebSha256);
+        Assert.Equal("https://github.com/OleHalvor/UberDisk/releases/download/v0.5.0/UberDisk.exe", r.ExeUrl);
+    }
+
+    [Fact]
+    public void ExeOnlyReleaseHasNoDeb() => Assert.Null(Updater.Parse(Latest)!.DebUrl);
+
+    [Theory]
+    [InlineData("uberdisk_0.5.0_amd64.deb", true)]
+    [InlineData("UberDisk_1.0.0_AMD64.DEB", true)]
+    [InlineData("uberdisk_0.5.0_arm64.deb", false)]
+    [InlineData("uberdisk__amd64.deb", false)]
+    [InlineData("uberdisk_0.5.0_amd64.deb.sig", false)]
+    [InlineData("other_0.5.0_amd64.deb", false)]
+    public void RecognisesTheDebAsset(string name, bool expected) => Assert.Equal(expected, Updater.IsDebAsset(name));
+
+    [Fact]
+    public void DebFromOutsideGitHubIsIgnored()
+    {
+        var r = Updater.Parse(WithDeb.Replace(
+            "https://github.com/OleHalvor/UberDisk/releases/download/v0.5.0/uberdisk_0.5.0_amd64.deb\"",
+            "https://evil.example/uberdisk_0.5.0_amd64.deb\""))!;
+        Assert.Null(r.DebUrl);
+    }
+
     [Fact]
     public void ComparesAgainstTheRunningVersion()
     {
