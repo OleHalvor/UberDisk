@@ -36,7 +36,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 WizardStyle=modern
-SetupIconFile=..\src\UberDisk.App\Assets\UberDisk.ico
+SetupIconFile=..\src\UberDisk.Avalonia\Assets\UberDisk.ico
 UninstallDisplayIcon={app}\UberDisk.exe
 UninstallDisplayName=UberDisk
 ; A running UberDisk is closed (Restart Manager) before its exe is replaced or removed.

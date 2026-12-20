@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the PNG images inside src/UberDisk.App/Assets/UberDisk.ico to packaging/linux/icons/<size>.png.
+"""Writes the PNG images inside src/UberDisk.Avalonia/Assets/UberDisk.ico to packaging/linux/icons/<size>.png.
 
 Run again after the icon changes. Every image in the .ico must already be a PNG (they are).
 """
@@ -7,7 +7,7 @@ import struct
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-ico = (root / "src/UberDisk.App/Assets/UberDisk.ico").read_bytes()
+ico = (root / "src/UberDisk.Avalonia/Assets/UberDisk.ico").read_bytes()
 out = root / "packaging/linux/icons"
 out.mkdir(parents=True, exist_ok=True)
 

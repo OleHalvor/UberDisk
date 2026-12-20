@@ -1,8 +1,7 @@
 # UberDisk
 
 A modern, trimmed-down take on OverDisk v0.11 (2005) for Windows 10/11 with SSDs. It does one thing:
-it shows a drive as a sunburst ("layered cake") so you can find what to delete. A [Linux preview](#linux-preview)
-runs from source.
+it shows a drive as a sunburst ("layered cake") so you can find what to delete. It also runs on [Linux](#linux-preview).
 
 ![UberDisk showing a drive as a sunburst, hovering the biggest folder](docs/screenshots/drive.png)
 
@@ -38,8 +37,6 @@ You need the .NET 10 SDK or newer (`dotnet --version`). The app targets .NET 10 
 ```
 build.cmd            :: builds Release into .\publish and starts UberDisk.exe
 build.cmd release    :: runs the tests, then builds the downloads into .\dist (UberDisk\UberDisk.exe, UberDisk-Setup.exe)
-build.cmd new        :: builds the new (Avalonia) UI into .\publish-new and starts it
-build.cmd release-new :: the same two downloads built from the new UI, into .\dist\new, for testing
 ```
 
 On Ubuntu, `./build.sh release` runs the tests and builds the Linux download, `dist/uberdisk_<version>_amd64.deb`
@@ -49,7 +46,7 @@ GitHub release as `UberDisk.exe`.
 or by hand:
 
 ```
-dotnet run --project src\UberDisk.App -c Release
+dotnet run --project src\UberDisk.Avalonia -c Release
 dotnet test                                    :: core unit tests
 ```
 
@@ -95,9 +92,8 @@ What is different from Windows:
   doesn't work, it opens the folder.
 - **Settings** are kept in `~/.config/UberDisk/settings.ini`, the **crash log** in `~/.local/share/UberDisk/crash.log`.
 
-The Linux app is built with Avalonia and looks the same on Windows (the same `dotnet run` works there too). It will
-later replace the WPF app. It brings its own fonts, Inter and Fluent UI System Icons, both under open licences (see
-`src/UberDisk.Avalonia/Assets/Fonts`).
+Windows and Linux run the same app, built with Avalonia. It brings its own fonts, Inter and Fluent UI System Icons,
+both under open licences (see `src/UberDisk.Avalonia/Assets/Fonts`).
 
 ## How to use it
 
@@ -142,13 +138,12 @@ src/UberDisk.Core         no UI; unit-tested on any OS
   Scanning/LinuxDirectoryReader.cs   Linux reader: statx per entry, allocated blocks, stays on one filesystem
   Platform/Linux/                    mounts as drives (mountinfo, sysfs), libc calls
   Deleting/FreedesktopTrash.cs       move to the desktop Trash with rename(2), never deletes
-src/UberDisk.Render       SkiaSharp renderer, no UI framework (shared by both apps and tools/Preview)
+src/UberDisk.Render       SkiaSharp renderer, no UI framework (shared by the app and tools/Preview)
   SunburstPainter.cs                 all drawing; TiledRaster.cs draws a frame on several cores
-src/UberDisk.App          WPF shell (layout B)
+src/UberDisk.Avalonia     the app: Avalonia shell for Windows and Linux (layout B)
   SunburstView.cs                    mouse handling
-  MainWindow.xaml(.cs)               drive rail, top bar, breadcrumb, hover card, context menu, keys
+  MainWindow.axaml(.cs)              drive rail, top bar, breadcrumb, hover card, context menu, keys
   MainWindow.Update.cs               update check at startup, the update note in the rail, install and restart
-src/UberDisk.Avalonia     Avalonia shell for Linux (and Windows), same layout; will replace the WPF shell
 tests/UberDisk.Core.Tests xUnit tests for scanner, layout, queue, palette
 installer/                UberDisk.iss (Inno Setup, per-user, no admin) and UberDisk.Setup.proj, which fetches
                           the Inno Setup compiler from NuGet and builds dist\UberDisk-Setup.exe

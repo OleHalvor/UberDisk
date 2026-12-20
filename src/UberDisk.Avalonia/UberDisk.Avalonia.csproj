@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The cross-platform UberDisk app (Avalonia). Same assembly name as the WPF app. -->
+  <!-- The UberDisk app (Avalonia), for Windows and Linux. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>UberDisk</AssemblyName>
     <RootNamespace>UberDisk.Avalonia</RootNamespace>
-    <ApplicationIcon>..\UberDisk.App\Assets\UberDisk.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\UberDisk.ico</ApplicationIcon>
     <!-- Windows: per-monitor DPI, long paths, runs as the normal user. Ignored on Linux. -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -28,7 +28,7 @@
   </PropertyGroup>
 
   <!--
-    The Windows download: build.cmd release-new (or dotnet publish -c Release -r win-x64 -p:UberDiskRelease=true).
+    The Windows download: build.cmd release (or dotnet publish -c Release -r win-x64 -p:UberDiskRelease=true).
     One self-contained, compressed UberDisk.exe that needs no .NET install and can replace itself when it updates.
   -->
   <PropertyGroup Condition="'$(UberDiskRelease)' == 'true' and $(RuntimeIdentifier.StartsWith('win'))">
@@ -62,7 +62,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\Fonts\*.ttf" />
-    <AvaloniaResource Include="..\UberDisk.App\Assets\UberDisk.ico" Link="Assets\UberDisk.ico" />
+    <AvaloniaResource Include="Assets\UberDisk.ico" />
   </ItemGroup>
 
 </Project>

@@ -5,7 +5,7 @@ namespace UberDisk.Avalonia;
 
 /// <summary>
 /// The few user choices worth remembering, in %APPDATA%\UberDisk\settings.ini (key=value lines; ~/.config on Linux).
-/// On Windows the WPF app shares this file, so keys this app doesn't use are still read and written back.
+/// Keys this version doesn't know (from an older or newer UberDisk) are still read and written back.
 /// </summary>
 internal static class AppSettings
 {
@@ -30,7 +30,7 @@ internal static class AppSettings
     /// <summary>Last window position (pixels) and size, and whether it was maximized; null until the first close.</summary>
     public static WindowPlace? Window { get; set; }
 
-    /// <summary>Look for a newer release on GitHub at startup (WPF app only).</summary>
+    /// <summary>Look for a newer release on GitHub at startup.</summary>
     public static bool CheckUpdates { get; set; } = true;
 
     /// <summary>A release tag the user chose to skip, so the startup check stays quiet about it.</summary>

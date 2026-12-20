@@ -10,7 +10,7 @@ namespace UberDisk.Avalonia;
 
 /// <summary>
 /// Minimal Avalonia host for SkiaSharp drawing: renders into a WriteableBitmap at device pixels (so it's crisp
-/// on high-DPI screens) and shows it. Same contract as the WPF app's SkiaCanvas.
+/// on high-DPI screens) and shows it.
 /// </summary>
 public abstract class SkiaCanvas : Control
 {
