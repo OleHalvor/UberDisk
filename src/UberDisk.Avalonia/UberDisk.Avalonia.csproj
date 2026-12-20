@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The UberDisk app (Avalonia), for Windows and Linux. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>UberDisk</AssemblyName>
+    <RootNamespace>UberDisk.Avalonia</RootNamespace>
+    <ApplicationIcon>Assets\UberDisk.ico</ApplicationIcon>
+    <!-- Windows: per-monitor DPI, long paths, runs as the normal user. Ignored on Linux. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>UberDisk</Product>
+    <AssemblyTitle>UberDisk disk space viewer</AssemblyTitle>
+    <Description>Shows a drive as a sunburst so you can see what takes up the space.</Description>
+    <Company>OleHalvor</Company>
+    <Authors>OleHalvor</Authors>
+    <Copyright>Copyright (c) 2026 OleHalvor. MIT licence.</Copyright>
+    <RepositoryUrl>https://github.com/OleHalvor/UberDisk</RepositoryUrl>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <!--
+    The Windows download: build.cmd release (or dotnet publish -c Release -r win-x64 -p:UberDiskRelease=true).
+    One self-contained, compressed UberDisk.exe that needs no .NET install and can replace itself when it updates.
+  -->
+  <PropertyGroup Condition="'$(UberDiskRelease)' == 'true' and $(RuntimeIdentifier.StartsWith('win'))">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <!--
+    The Linux download: ./build.sh release publishes this project self-contained for linux-x64 with
+    -p:UberDiskRelease=true into the .deb. Directory.Build.props drops debug info; SkiaSharp's native .pdb is
+    removed here.
+  -->
+  <Target Name="DropPdbsFromRelease" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(UberDiskRelease)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UberDisk.Core\UberDisk.Core.csproj" />
+    <ProjectReference Include="..\UberDisk.Render\UberDisk.Render.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\Fonts\*.ttf" />
+    <AvaloniaResource Include="Assets\UberDisk.ico" />
+  </ItemGroup>
+
+</Project>

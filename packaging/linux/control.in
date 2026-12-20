@@ -1,0 +1,14 @@
+Package: uberdisk
+Version: @VERSION@
+Architecture: amd64
+Section: utils
+Priority: optional
+Maintainer: OleHalvor <https://github.com/OleHalvor>
+Homepage: https://github.com/OleHalvor/UberDisk
+Installed-Size: @INSTALLED_SIZE@
+Depends: libc6, libgcc-s1, libstdc++6, zlib1g, libicu78 | libicu77 | libicu76 | libicu74 | libicu72 | libicu70, libssl3t64 | libssl3, libfontconfig1, libx11-6, libice6, libsm6, libxcursor1, libxext6, libxfixes3, libxi6, libxrandr2
+Recommends: libgl1
+Description: Disk space viewer that shows a drive as a sunburst
+ UberDisk shows each drive as a sunburst ("layered cake") so you can see at a
+ glance what takes up the space and find what to delete. Click a folder to zoom
+ in, find duplicate files, and move what you don't need to the Trash.

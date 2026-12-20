@@ -1,4 +1,6 @@
+using UberDisk.Core.Deleting;
 using UberDisk.Core.Model;
+using UberDisk.Core.Platform;
 using UberDisk.Core.Scanning;
 
 namespace UberDisk.Core.Drives;
@@ -80,7 +82,7 @@ public sealed class DriveSession
 /// </summary>
 public sealed class ScanCoordinator
 {
-    private readonly Dictionary<string, DriveSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DriveSession> _sessions = new(PathCompare.Comparer);
     private readonly List<DriveSession> _backgroundQueue = new();
     private readonly Func<DriveMeta, ScanOptions> _optionsFor;
     private readonly object _lock = new();
@@ -89,6 +91,7 @@ public sealed class ScanCoordinator
     public object SyncRoot => _lock;
 
     private readonly Func<DriveMeta, DriveMeta>? _refresh;
+    private readonly Func<string, IReadOnlyList<string>>? _trashRootsUnder;
 
     /// <param name="optionsFor">Scan options per drive (threads by drive type by default).</param>
     /// <param name="refreshMeta">
@@ -96,10 +99,15 @@ public sealed class ScanCoordinator
     /// and the "unscanned" slice use current numbers. Right after a clean-up the 15-second drive refresh is
     /// often stale, and the deleted amount would otherwise show up as unscanned space.
     /// </param>
-    public ScanCoordinator(Func<DriveMeta, ScanOptions>? optionsFor = null, Func<DriveMeta, DriveMeta>? refreshMeta = null)
+    /// <param name="trashRootsUnder">
+    /// Linux: the trash folders inside a drive's root, read again after a delete. Default: the user's freedesktop Trash.
+    /// </param>
+    public ScanCoordinator(Func<DriveMeta, ScanOptions>? optionsFor = null, Func<DriveMeta, DriveMeta>? refreshMeta = null,
+        Func<string, IReadOnlyList<string>>? trashRootsUnder = null)
     {
         _optionsFor = optionsFor ?? (m => new ScanOptions { Threads = m.SuggestedThreads });
         _refresh = refreshMeta;
+        _trashRootsUnder = trashRootsUnder ?? (OperatingSystem.IsLinux() ? new FreedesktopTrash().TrashRootsUnder : null);
     }
 
     private void RefreshMeta(DriveSession s)
@@ -121,7 +129,7 @@ public sealed class ScanCoordinator
     {
         lock (_lock)
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(PathCompare.Comparer);
             foreach (var m in drives)
             {
                 seen.Add(m.Root);
@@ -196,7 +204,7 @@ public sealed class ScanCoordinator
     {
         lock (_lock)
         {
-            foreach (var s in _sessions.Values.OrderBy(s => s.Meta.Root, StringComparer.OrdinalIgnoreCase))
+            foreach (var s in _sessions.Values.OrderBy(s => s.Meta.Root, PathCompare.Comparer))
             {
                 if (s.State == ScanState.NotScanned && s.Meta.AutoScan && !_backgroundQueue.Contains(s))
                 {
@@ -238,6 +246,11 @@ public sealed class ScanCoordinator
     /// </summary>
     public async Task AfterDeleteAsync(string root)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            await AfterDeleteLinuxAsync(root);
+            return;
+        }
         DriveSession s;
         DirNode? tree, bin;
         lock (_lock)
@@ -265,6 +278,71 @@ public sealed class ScanCoordinator
             AddUnseenSpace(s);
         }
         Changed?.Invoke(s);
+    }
+
+    /// <summary>
+    /// Linux version of <see cref="AfterDeleteAsync"/>: reads each trash folder inside the drive again. One already in
+    /// the tree is replaced; a new one is added when its parent folder is in the tree (else the grey slice covers it).
+    /// </summary>
+    private async Task AfterDeleteLinuxAsync(string root)
+    {
+        DriveSession s;
+        DirNode? tree;
+        lock (_lock)
+        {
+            s = _sessions[root];
+            tree = s.Tree;
+        }
+        if (tree == null) return;
+
+        var found = new List<(DirNode parent, DirNode? old, DirNode fresh)>();
+        var opts = _optionsFor(s.Meta);
+        foreach (var trashRoot in _trashRootsUnder?.Invoke(root) ?? [])
+        {
+            DirNode? parent, old;
+            lock (_lock) (parent, old) = FindInTree(tree, trashRoot);
+            if (parent == null) continue;
+            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(trashRoot));
+            var fresh = await Task.Run(() => ScanJob.ScanNow(trashRoot, name, opts));
+            found.Add((parent, old, fresh));
+        }
+        lock (_lock)
+        {
+            if (s.Tree != tree || s.State != ScanState.Done) return; // rescanned in the meantime
+            foreach (var (parent, old, fresh) in found)
+            {
+                if (!IsInTree(parent, tree) || parent.Children == null) continue;
+                if (old != null)
+                {
+                    if (parent.Children.Contains(old)) parent.ReplaceChild(old, fresh);
+                }
+                else if (parent.FindChildDir(fresh.Name) == null) parent.AddChild(fresh);
+            }
+            RefreshMeta(s);
+            RemoveUnseenSpace(tree);
+            AddUnseenSpace(s);
+        }
+        Changed?.Invoke(s);
+    }
+
+    /// <summary>
+    /// The folder node for <paramref name="path"/> below <paramref name="tree"/> and its parent; (parent, null) when
+    /// only the parent is in the tree, (null, null) when not even that.
+    /// </summary>
+    private static (DirNode? parent, DirNode? node) FindInTree(DirNode tree, string path)
+    {
+        var rel = Path.GetRelativePath(tree.FullPath, path);
+        if (rel == "." || rel == ".." || rel.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(rel))
+            return (null, null);
+        var parts = rel.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        DirNode parent = tree;
+        for (int i = 0; i < parts.Length - 1; i++)
+        {
+            var next = parent.FindChildDir(parts[i]);
+            if (next == null) return (null, null);
+            parent = next;
+        }
+        return (parent, parent.FindChildDir(parts[^1]));
     }
 
     /// <summary>True while any drive scans. Safe from any thread.</summary>

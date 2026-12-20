@@ -1,4 +1,7 @@
+using System.Runtime.Versioning;
+using UberDisk.Core.Deleting;
 using UberDisk.Core.Duplicates;
+using UberDisk.Core.Platform.Linux;
 using UberDisk.Core.Scanning;
 
 namespace UberDisk.Core.Tests;
@@ -114,5 +117,36 @@ public class DuplicateTests
         // A changed file is read again and drops out of the group.
         Write(t.Root, "y/a.bin", Pattern(64 * 1024, 7));
         Assert.Empty(new DuplicateFinder(Scan(t.Root), new DuplicateOptions { MinSize = 32 * 1024, QuickChunk = 4096, Cache = new HashCache(cacheFile) }).Run().Groups);
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void Duplicates_ignores_hardlinks_on_linux()
+    {
+        using var t = new TempTree();
+        Write(t.Root, "one/a.bin", Pattern(64 * 1024, 11));
+        Directory.CreateDirectory(Path.Combine(t.Root, "two"));
+        LibC.Link(Path.Combine(t.Root, "one", "a.bin"), Path.Combine(t.Root, "two", "a.bin"));
+
+        var result = new DuplicateFinder(Scan(t.Root), new DuplicateOptions { MinSize = 32 * 1024, QuickChunk = 4096 }).Run();
+
+        Assert.Empty(result.Groups);
+    }
+
+    [LinuxFact]
+    [SupportedOSPlatform("linux")]
+    public void Duplicates_skips_trash_folder()
+    {
+        using var t = new TempTree();
+        var a = Pattern(64 * 1024, 12);
+        uint uid = LibC.GetUid();
+        Write(t.Root, "keep/a.bin", a);
+        Write(t.Root, $".Trash-{uid}/files/a.bin", a);
+        var trash = new FreedesktopTrash(Path.Combine(t.Root, "data"), uid, _ => t.Root, _ => 1);
+
+        var result = new DuplicateFinder(Scan(t.Root),
+            new DuplicateOptions { MinSize = 32 * 1024, QuickChunk = 4096, IsTrashFolder = trash.IsTrashFolder }).Run();
+
+        Assert.Empty(result.Groups);
     }
 }

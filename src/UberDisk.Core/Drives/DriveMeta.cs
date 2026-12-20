@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
+using UberDisk.Core.Platform.Linux;
 
 namespace UberDisk.Core.Drives;
 
@@ -46,6 +47,7 @@ public sealed record DriveMeta(
 
     public static IReadOnlyList<DriveMeta> List()
     {
+        if (OperatingSystem.IsLinux()) return LinuxDrives.List();
         var list = new List<DriveMeta>();
         foreach (var d in DriveInfo.GetDrives())
         {
@@ -58,6 +60,7 @@ public sealed record DriveMeta(
     /// <summary>Fresh used/free space for a known drive, keeping its detected type (no hardware probe).</summary>
     public static DriveMeta Refresh(DriveMeta m)
     {
+        if (OperatingSystem.IsLinux()) return LinuxDrives.Refresh(m);
         var d = new DriveInfo(m.Root);
         if (!d.IsReady) return m with { IsReady = false };
         return m with { TotalBytes = d.TotalSize, FreeBytes = d.TotalFreeSpace, IsReady = true };
@@ -158,7 +161,7 @@ internal static unsafe class StorageProbe
         void* outBuf, uint outSize, uint* returned, IntPtr overlapped);
 }
 
-/// <summary>Physical core count (not hyperthreads). Falls back to the logical count off Windows or on error.</summary>
+/// <summary>Physical core count (not hyperthreads). Falls back to the logical count off Windows and Linux or on error.</summary>
 public static class CpuInfo
 {
     private static readonly Lazy<int> _cores = new(Count);
@@ -166,6 +169,7 @@ public static class CpuInfo
 
     private static int Count()
     {
+        if (OperatingSystem.IsLinux()) return LinuxDrives.PhysicalCores();
         int logical = Environment.ProcessorCount;
         if (!OperatingSystem.IsWindows()) return logical;
         try
