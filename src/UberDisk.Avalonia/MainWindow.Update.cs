@@ -118,6 +118,7 @@ public partial class MainWindow
         UpdateProgressFill.Width = 0;
         UpdateDetail.Text = "Downloading…";
         string download = exe + Updater.DownloadSuffix;
+        ProcessStartInfo restart;
         try
         {
             // Created on the UI thread, so the reports arrive there.
@@ -130,6 +131,10 @@ public partial class MainWindow
                 await Updater.DownloadAsync(http, release, download, progress, CancellationToken.None);
 
             UpdateDetail.Text = "Restarting…";
+            // The one-file exe reads its .NET libraries out of its own file as they are first needed. Once the file
+            // is swapped that no longer works, so everything is loaded now, while the old file is still in place.
+            await Task.Run(LoadEverything);
+            restart = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
             Updater.Swap(exe, download);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -147,19 +152,49 @@ public partial class MainWindow
 
         // The new exe is in place. Start it only once this window has closed, so settings and window place are saved first.
         string version = release.Tag.TrimStart('v', 'V');
-        Closed += (_, _) =>
-        {
-            try
-            {
-                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! })?.Dispose();
-            }
-            catch (Exception ex)
-            {
-                // No window is left to tell the user in; the crash log has the reason.
-                App.LogNote($"UberDisk {version} is installed, but didn't start: {ex.Message}. Start it again from {exe}.");
-            }
-        };
+        Closed += (_, _) => StartUpdated(restart, version);
         Close();
+    }
+
+    /// <summary>Starts the swapped-in exe. Never throws: nothing is left to show an error in, so it goes to the crash log.</summary>
+    private static void StartUpdated(ProcessStartInfo restart, string version)
+    {
+        try
+        {
+            StartProcess(restart);
+        }
+        catch (Exception ex)
+        {
+            try { App.LogNote($"UberDisk {version} is installed, but didn't start: {ex.Message}. Start it again from {restart.FileName}."); }
+            catch { /* nothing more to try */ }
+        }
+    }
+
+    // On its own, so a library that fails to load fails inside StartUpdated's try, not while that method is compiled.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void StartProcess(ProcessStartInfo restart) => Process.Start(restart)?.Dispose();
+
+    /// <summary>Loads every .NET library the app refers to, directly or through another library. One that fails is skipped.</summary>
+    private static void LoadEverything()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var todo = new Stack<System.Reflection.Assembly>(AppDomain.CurrentDomain.GetAssemblies());
+        foreach (var a in todo) seen.Add(a.GetName().Name ?? "");
+        while (todo.Count > 0)
+        {
+            System.Reflection.AssemblyName[] refs;
+            try { refs = todo.Pop().GetReferencedAssemblies(); }
+            catch { continue; }
+            foreach (var name in refs)
+            {
+                if (!seen.Add(name.Name ?? "")) continue;
+                try { todo.Push(System.Reflection.Assembly.Load(name)); }
+                catch { /* not shipped: nothing will ask for it either */ }
+            }
+        }
+        // Compile the restart path now too, so nothing about it is left to do after the swap.
+        try { using var self = Process.GetCurrentProcess(); _ = self.Id; }
+        catch { /* only a warm-up */ }
     }
 
     /// <summary>The uninstall entry UberDisk-Setup.exe writes (Inno Setup: AppId from installer\UberDisk.iss + "_is1").</summary>
