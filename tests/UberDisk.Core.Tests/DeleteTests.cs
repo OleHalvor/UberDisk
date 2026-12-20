@@ -814,4 +814,20 @@ public class DeleteTests
         Assert.Equal("f:64513:42:639328463389083017", DeleteSafety.LinuxIdentity(known, isDirectory: false));
         Assert.Equal("d:64513:42:639328463389083017", DeleteSafety.LinuxIdentity(known with { Kind = FileKind.Directory }, isDirectory: true));
     }
+
+    [Theory]
+    [InlineData(0x78, true)]  // DE_ACCESSDENIEDSRC: what Program Files gives
+    [InlineData(5, true)]
+    [InlineData(0x20, false)]
+    [InlineData(0x7C, false)]
+    public void Shell_error_codes_say_when_administrator_rights_are_needed(int rc, bool denied)
+    {
+        Assert.Equal(denied, ShellRecycler.IsAccessDenied(rc));
+        Assert.Equal(denied, ShellRecycler.Explain(rc).Contains("administrator"));
+        Assert.DoesNotContain("0x", ShellRecycler.Explain(rc));
+    }
+
+    [Fact]
+    public void An_unknown_shell_error_keeps_its_code() =>
+        Assert.Contains("0x4C7", ShellRecycler.Explain(0x4C7));
 }
